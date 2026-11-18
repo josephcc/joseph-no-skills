@@ -109,9 +109,9 @@ body {
 /* ---- layout ---- */
 .ip-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   gap: 1.5rem;
-  max-width: 1280px;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 1.5rem;
   align-items: start;
@@ -182,8 +182,25 @@ body {
   border: none;
   color: inherit;
   padding: 0;
-  font-size: 0.82rem;
+  font-size: 0.74rem;
+  line-height: 1.45;
 }
+/* Syntax highlighting (highlight.js token classes, src/highlight.ts), tuned for the dark teal block. */
+.ip-md pre code.hljs .hljs-keyword, .ip-md pre code.hljs .hljs-selector-tag, .ip-md pre code.hljs .hljs-built_in,
+.ip-md pre code.hljs .hljs-meta .hljs-keyword { color: #f2a968; }
+.ip-md pre code.hljs .hljs-string, .ip-md pre code.hljs .hljs-regexp, .ip-md pre code.hljs .hljs-addition,
+.ip-md pre code.hljs .hljs-template-variable { color: #b9dc8c; }
+.ip-md pre code.hljs .hljs-number, .ip-md pre code.hljs .hljs-literal, .ip-md pre code.hljs .hljs-symbol,
+.ip-md pre code.hljs .hljs-bullet { color: #ebc86e; }
+.ip-md pre code.hljs .hljs-comment, .ip-md pre code.hljs .hljs-quote { color: #7fa39d; font-style: italic; }
+.ip-md pre code.hljs .hljs-title, .ip-md pre code.hljs .hljs-section, .ip-md pre code.hljs .hljs-name { color: #8fc8ff; }
+.ip-md pre code.hljs .hljs-attr, .ip-md pre code.hljs .hljs-attribute, .ip-md pre code.hljs .hljs-property,
+.ip-md pre code.hljs .hljs-variable, .ip-md pre code.hljs .hljs-params { color: #d4b8ff; }
+.ip-md pre code.hljs .hljs-type, .ip-md pre code.hljs .hljs-title.class_ { color: #7fdad2; }
+.ip-md pre code.hljs .hljs-meta, .ip-md pre code.hljs .hljs-subst { color: #c9d9d4; }
+.ip-md pre code.hljs .hljs-deletion { color: #ff9c8f; }
+.ip-md pre code.hljs .hljs-emphasis { font-style: italic; }
+.ip-md pre code.hljs .hljs-strong { font-weight: 700; }
 .ip-md pre[data-lang]::before {
   content: attr(data-lang);
   position: absolute;
@@ -1483,4 +1500,37 @@ body {
   .ip-peek {
     display: none;
   }
+}
+
+/* Plain-text blocks (```text, or no language): data, logs, JSON lines, prose. Wrap them instead of
+   scrolling sideways; code keeps its lines so indentation stays readable. */
+.ip-md pre:has(> code:not([class])),
+.ip-md pre:has(> code.language-text),
+.ip-md pre:has(> code.language-txt),
+.ip-md pre:has(> code.language-plaintext),
+.ip-md pre:has(> code.language-output),
+.ip-md pre:has(> code.language-assistant),
+.ip-md pre:has(> code.language-log) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Code blocks: tighter lines; numbered excerpts (```lang start=N) number each line with a counter. */
+.ip-md pre { line-height: 1.5; }
+.ip-md pre.ip-numbered > code { display: block; width: max-content; min-width: 100%; }
+.ip-md pre.ip-numbered .ip-line {
+  display: block;
+  position: relative;
+  padding-left: 4.2em;
+  min-height: 1.5em;
+  counter-increment: ip-line;
+}
+.ip-md pre.ip-numbered .ip-line::before {
+  content: counter(ip-line);
+  position: absolute;
+  left: 0;
+  width: 3.2em;
+  text-align: right;
+  color: var(--asta-teal-60);
+  user-select: none;
 }

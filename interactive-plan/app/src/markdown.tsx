@@ -114,7 +114,9 @@ function decorateCodeBlocks(root: HTMLElement): void {
     btn.type = 'button';
     btn.textContent = 'Copy';
     btn.addEventListener('click', () => {
-      navigator.clipboard?.writeText(code.textContent ?? '');
+      const lines = code.querySelectorAll('.ip-line');  // numbered blocks: one element per line, no newlines
+      const text = lines.length ? [...lines].map((l) => l.textContent ?? '').join('\n') + '\n' : code.textContent ?? '';
+      navigator.clipboard?.writeText(text);
       btn.textContent = 'Copied';
       setTimeout(() => (btn.textContent = 'Copy'), 1200);
     });

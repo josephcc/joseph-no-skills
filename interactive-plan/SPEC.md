@@ -71,8 +71,21 @@ Recognized keys: `Status`, `Date`, `Related commits`, `Related plans`, `Scope`, 
   on an in-page link for ¾ s opens a peek**: a small scrollable window showing the target as it is
   rendered on the page — heading, card, table, highlights — and the lines below it. Click the peek
   to go there; move away, scroll the page or press Escape to dismiss it. Touch screens skip it.
-- **Code blocks** — fenced blocks are syntax-highlighted with a language label + copy button, and
-  collapse behind a "show N lines" toggle when long.
+- **Code blocks** — fenced blocks are syntax-highlighted (highlight.js, in the viewer and the PDF)
+  with a language label and a copy button. Name the language on the fence: `python`, `bash`/`sh`,
+  `yaml`, `json`/`jsonl`, `typescript`/`ts`/`tsx`, `javascript`, `css`, `html`/`xml`, `sql`, `diff`,
+  `markdown`, `latex`, `r`, `rust`, `go`, `java`, `cpp`, `toml`/`ini`, `dockerfile`, `makefile`. A fence
+  with no language, `text`, or an unknown one stays plain and is never auto-detected. Plain-text blocks
+  wrap; code keeps its lines and scrolls sideways when it must. `start=N` after the language
+  (```` ```python start=144 ````) adds a line-number gutter counting from N, for excerpts whose prose
+  cites line numbers; the gutter is not copied with the code.
+  Use `assistant` for mixed assistant transcripts: prose stays plain, XML-style tool-call tags
+  (including Qwen's `<function=name>` and `<parameter=name>`) are colored, and JSON inside
+  parameters or a `<tool_call>` body gets JSON highlighting. Tag-like text inside quoted JSON
+  strings stays part of the string. These blocks wrap like plain text in the viewer and PDF;
+  highlighting preserves the message exactly, including malformed or incomplete calls.
+  [The runnable examples](examples/code-blocks.plan.md) cover ordinary languages, numbered
+  excerpts, and both supported tool-call styles. The same examples are used in renderer tests.
 - **Tables, lists, headings, blockquotes** — standard markdown rendering, styled.
 
 ---

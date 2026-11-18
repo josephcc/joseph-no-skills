@@ -1,4 +1,5 @@
 import { marked, type Tokenizer, type Tokens } from 'marked';
+import { highlightCode, resolveLanguage, splitHighlightedLines } from './highlight';
 
 // marked's GFM strikethrough rule accepts ONE or two tildes (`~text~` or `~~text~~`).
 // Plans quote LaTeX all the time, and LaTeX uses a lone `~` as a non-breaking space
@@ -23,6 +24,29 @@ export function configureMarked(): void {
         // built-in tokenizer", which is the single-tilde rule this override exists to bypass.
         if (!m) return undefined;
         return { type: 'del', raw: m[0], text: m[1], tokens: this.lexer.inlineTokens(m[1]) };
+      },
+    },
+    renderer: {
+      // Fenced code: marked's own markup (`<pre><code class="language-x">`, which the viewer's
+      // language label reads) with highlight.js token spans inside. The fence's name is kept
+      // as written for the label; highlighting uses the resolved language, plain text if none.
+      code({ text, lang, escaped }: Tokens.Code): string {
+        const name = (lang || '').match(/^\S*/)?.[0] ?? '';
+        const body = text.replace(/\n$/, '') + '\n';
+        const html = escaped ? body : highlightCode(body, name);
+        const cls = [name ? `language-${name.replace(/[^\w+.-]/g, '')}` : '', resolveLanguage(name) && !escaped ? 'hljs' : '']
+          .filter(Boolean).join(' ');
+        const code = `<code${cls ? ` class="${cls}"` : ''}>${html}</code>`;
+        // `start=N` in the info string (```python start=144) numbers the lines from N, for excerpts
+        // whose prose cites line numbers. The gutter is its own column, so copying takes only the code.
+        const start = Number(/(?:^|\s)start=(\d+)(?:\s|$)/.exec(lang || '')?.[1]);
+        if (Number.isInteger(start) && start > 0) {
+          // One block per line with its number drawn by CSS (`::before`), so a wrapped line (the PDF wraps)
+          // keeps its number beside its first row, and copying takes only the code.
+          const lines = splitHighlightedLines(html.replace(/\n$/, '')).map((l) => `<span class="ip-line">${l}</span>`).join('');
+          return `<pre class="ip-numbered" style="counter-reset: ip-line ${start - 1}"><code${cls ? ` class="${cls}"` : ''}>${lines}</code></pre>\n`;
+        }
+        return `<pre>${code}</pre>\n`;
       },
     },
   });

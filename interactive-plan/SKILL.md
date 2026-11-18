@@ -27,8 +27,15 @@ The skill lives at `~/.claude/skills/interactive-plan/`:
 
 ## Authoring cheatsheet (the seven tags)
 
-Everything not in a tag is plain markdown, GitHub-flavored except that strikethrough needs `~~` (a lone `~`, as in LaTeX `Table~\ref{tab:x}`, stays literal; rendered with code-ref linkifying + highlighted code
-blocks; the `**Status:** / **Date:** / ...` preamble becomes the header).
+Everything not in a tag is plain markdown, GitHub-flavored except that strikethrough needs `~~` (a lone `~`, as in LaTeX `Table~\ref{tab:x}`, stays literal; rendered with code-ref linkifying + syntax-highlighted code
+blocks (name the language on the fence; add `start=N`, as in ```` ```python start=144 ````, to number an
+excerpt's lines from N); the `**Status:** / **Date:** / ...` preamble becomes the header).
+
+Use an `assistant` fence for transcripts mixing prose, XML tool-call tags, and JSON arguments.
+It highlights the tags and JSON in both the viewer and PDF, leaves prose plain, and wraps long
+lines. Keep the original message text inside the fence; highlighting does not reformat it.
+See [code-block examples](examples/code-blocks.plan.md) for ordinary languages, numbered excerpts,
+and both XML-parameter and JSON-body tool calls.
 
 **Plans interlink like a wiki.** A plain relative markdown link to another `.md` plan
 (`[Pathway](../pathway/main.md)`, `[details](hci/main.md#status)`) is detected by the viewer and
@@ -328,6 +335,15 @@ node ~/.claude/skills/interactive-plan/app/server.mjs --stop     # stop the daem
 There is at most one daemon and it stays alive across sessions — tell the user so it doesn't read as
 a leak. Run `--status` if you've lost the port (or `curl -s http://localhost:<port>/api/status`), and
 `--stop` to spin it down when the user asks (it removes the `/tmp` pidfile).
+
+## Maintaining the viewer
+
+Follow an installation's symlink to its source checkout when making changes. Edit `app/src/` and
+update `SPEC.md` when authoring behavior changes.
+`app/dist/` is generated: run `bun run test` and `bun run build` from `app/` after source changes.
+The code-block fixture in `examples/code-blocks.plan.md` is exercised through the viewer and PDF
+renderers by `app/src/codeBlocks.test.ts`. A running daemon serves the rebuilt files; refresh the
+browser tab to load them.
 
 ## The loop
 

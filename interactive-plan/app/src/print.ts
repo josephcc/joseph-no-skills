@@ -475,8 +475,18 @@ code { font: 9pt "SF Mono", Menlo, monospace; background: #eef4f5; padding: 1px 
        border-radius: 3px; color: #0a4f55; }
 pre { background: #f7fafa; border: 1px solid #dde7e9; border-radius: 4px; padding: 10px 12px;
       white-space: pre-wrap; overflow-wrap: anywhere;
-      font: 9pt "SF Mono", Menlo, monospace; overflow: hidden; break-inside: avoid; }
+      font: 8pt "SF Mono", Menlo, monospace; overflow: hidden; break-inside: avoid; }
 pre code { background: none; padding: 0; }
+pre.ip-numbered .ip-line { display: block; position: relative; padding-left: 3.6em; min-height: 1.2em; counter-increment: ip-line; }
+pre.ip-numbered .ip-line::before { content: counter(ip-line); position: absolute; left: 0; width: 2.8em; text-align: right; color: #8a9b9d; }
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-meta .hljs-keyword { color: #a3410a; }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-template-variable { color: #2f6b1d; }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet { color: #8a5b00; }
+.hljs-comment, .hljs-quote { color: #6b7f80; font-style: italic; }
+.hljs-title, .hljs-section, .hljs-name { color: #0b4f9c; }
+.hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-params { color: #6b3fa0; }
+.hljs-type, .hljs-title.class_ { color: #0a6f6a; }
+.hljs-deletion { color: #a3221a; }
 .pmetacard { border-left: 3px solid var(--accent); background: var(--wash); padding: 10px 14px;
              margin: 0 0 20px; }
 .pmetacard div { margin: 2px 0; font-size: 9.5pt; color: #33424d; }

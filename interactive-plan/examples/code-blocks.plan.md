@@ -1,0 +1,82 @@
+# Code blocks — language highlighting and assistant transcripts
+
+This is a synthetic rendering fixture. Open it in the viewer or export it to PDF to inspect the
+same code blocks in both formats. The examples are invented, not excerpts from a model run.
+
+## Ordinary languages and line numbers
+
+Use the language on the fence. Add `start=N` to display source line numbers without adding them
+to the copied text. Multiline strings retain their highlighting across numbered lines.
+
+```python start=10
+def describe():
+    return """First line.
+Second line: <tool_call> is literal text here.
+"""
+```
+
+```json
+{
+  "name": "read_table",
+  "arguments": {
+    "axis": "row",
+    "rows": [{"id": "r1"}]
+  }
+}
+```
+
+## Mixed assistant messages
+
+An `assistant` fence leaves prose plain and highlights the tool tags and JSON arguments.
+It wraps long lines without changing the text. Both forms below use that same fence.
+
+### XML parameters (Qwen style)
+
+```assistant
+<think>
+I will update one cell with the supplied value.
+</think>
+
+<tool_call>
+<function=edit_table>
+<parameter=axis>
+cell
+</parameter>
+<parameter=cells>
+[{"row_id":"r1","col_id":"c2","value":"An & character and literal </parameter> text; a quoted \"word\"."}]
+</parameter>
+</function>
+</tool_call>
+```
+
+### JSON body (Hermes style)
+
+```assistant
+I will read the first row.
+<tool_call>
+{"name":"read_table","arguments":{"axis":"row","rows":[{"id":"r1"}]}}
+</tool_call>
+The next example keeps tag-shaped strings as data:
+<tool_call>
+{"name":"example","arguments":{"text":"<user-highlight comment=\"demo\">literal</user-highlight>","count":2,"enabled":true,"optional":null}}
+</tool_call>
+```
+
+### Incomplete output
+
+The renderer preserves incomplete calls. Highlighting is not a syntax validator.
+
+```assistant
+<tool_call>
+<function=edit_table>
+<parameter=cells>
+[{"row_id":"r1","value":"unfinished
+```
+
+## Plain text
+
+Use `text` when no coloring is wanted. An unlabeled or unknown-language fence is also plain.
+
+```text
+This <tool_call> tag and {"name":"example"} remain plain text.
+```
