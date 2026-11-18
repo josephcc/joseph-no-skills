@@ -475,8 +475,9 @@ code { font: 9pt "SF Mono", Menlo, monospace; background: #eef4f5; padding: 1px 
        border-radius: 3px; color: #0a4f55; }
 pre { background: #f7fafa; border: 1px solid #dde7e9; border-radius: 4px; padding: 10px 12px;
       white-space: pre-wrap; overflow-wrap: anywhere;
-      font: 8pt "SF Mono", Menlo, monospace; overflow: hidden; break-inside: avoid; }
-pre code { background: none; padding: 0; }
+      font: 7.5pt/1.35 "SF Mono", Menlo, monospace; overflow: hidden; break-inside: avoid; }
+/* Inline code stays 9pt; fenced code must inherit the smaller block font. */
+pre code { font: inherit; background: none; padding: 0; }
 pre.ip-numbered .ip-line { display: block; position: relative; padding-left: 3.6em; min-height: 1.2em; counter-increment: ip-line; }
 pre.ip-numbered .ip-line::before { content: counter(ip-line); position: absolute; left: 0; width: 2.8em; text-align: right; color: #8a9b9d; }
 .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-meta .hljs-keyword { color: #a3410a; }
