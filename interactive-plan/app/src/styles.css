@@ -1503,7 +1503,8 @@ body {
 }
 
 /* Plain-text blocks (```text, or no language): data, logs, JSON lines, prose. Wrap them instead of
-   scrolling sideways; code keeps its lines so indentation stays readable. */
+   scrolling sideways; explicit `wrap` also opts highlighted code into wrapping. */
+.ip-md pre.ip-wrap,
 .ip-md pre:has(> code:not([class])),
 .ip-md pre:has(> code.language-text),
 .ip-md pre:has(> code.language-txt),
@@ -1518,6 +1519,7 @@ body {
 /* Code blocks: tighter lines; numbered excerpts (```lang start=N) number each line with a counter. */
 .ip-md pre { line-height: 1.5; }
 .ip-md pre.ip-numbered > code { display: block; width: max-content; min-width: 100%; }
+.ip-md pre.ip-numbered.ip-wrap > code { width: auto; }
 .ip-md pre.ip-numbered .ip-line {
   display: block;
   position: relative;

@@ -59,4 +59,14 @@ describe.each(Object.entries(renderers))('%s code-block rendering', (_name, rend
       expect(line[1].match(/<span\b/g)?.length ?? 0).toBe(line[1].match(/<\/span>/g)?.length ?? 0);
     }
   });
+
+  it.each(['json wrap', 'jsonl wrap', 'json start=42 wrap'])('preserves highlighted JSON with %s', (info) => {
+    const body = '{"result":"' + 'A long value & literal <tag>. '.repeat(40) + '"}';
+    const html = render('```' + info + '\n' + body + '\n```');
+    expect(html).toMatch(/<pre class="[^"]*ip-wrap/);
+    expect(html).toContain('<span class="hljs-attr">&quot;result&quot;</span>');
+    const code = /<code[^>]*>(.*?)<\/code>/s.exec(html)![1];
+    expect(text(code).replace(/\n$/, '')).toBe(body);
+    if (info.includes('start=')) expect(html).toContain('counter-reset: ip-line 41');
+  });
 });

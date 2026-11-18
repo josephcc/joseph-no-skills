@@ -73,7 +73,23 @@ The renderer preserves incomplete calls. Highlighting is not a syntax validator.
 [{"row_id":"r1","value":"unfinished
 ```
 
-## Plain text
+## Tool replies and plain text
+
+### Wrapped JSON tool replies
+
+`json wrap` and `jsonl wrap` retain each original JSON line while wrapping it for display. These
+synthetic replies exercise long JSON strings and one-object-per-line retrieval results.
+
+```json wrap
+{"execution_status":"ok","updated_row_ids":["r1","r2"],"message":"A long result can contain descriptions, explanations, and evidence. The displayed line wraps at the edge of the code block while copying it preserves this single original JSON line."}
+```
+
+```jsonl wrap
+{"corpus_id":123,"snippets":[{"text":"The first paper's response contains enough text to wrap across several display lines, while the underlying JSON object remains one line. This is a synthetic example for checking the viewer and the exported PDF."}]}
+{"corpus_id":456,"snippets":[{"text":"The next paper starts on its own original line."}]}
+```
+
+### Unhighlighted text
 
 Use `text` when no coloring is wanted. An unlabeled or unknown-language fence is also plain.
 

@@ -30,6 +30,8 @@ The skill lives at `~/.claude/skills/interactive-plan/`:
 Everything not in a tag is plain markdown, GitHub-flavored except that strikethrough needs `~~` (a lone `~`, as in LaTeX `Table~\ref{tab:x}`, stays literal; rendered with code-ref linkifying + syntax-highlighted code
 blocks (name the language on the fence; add `start=N`, as in ```` ```python start=144 ````, to number an
 excerpt's lines from N); the `**Status:** / **Date:** / ...` preamble becomes the header).
+For long JSON or other code lines, add `wrap` after the language (for example, `json wrap` or
+`jsonl wrap`). It wraps the display without reformatting the source; it also works with `start=N`.
 
 Use an `assistant` fence for transcripts mixing prose, XML tool-call tags, and JSON arguments.
 It highlights the tags and JSON in both the viewer and PDF, leaves prose plain, and wraps long

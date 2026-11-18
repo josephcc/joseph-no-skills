@@ -32,6 +32,7 @@ export function configureMarked(): void {
       // as written for the label; highlighting uses the resolved language, plain text if none.
       code({ text, lang, escaped }: Tokens.Code): string {
         const name = (lang || '').match(/^\S*/)?.[0] ?? '';
+        const wrap = /(?:^|\s)wrap(?:\s|$)/.test(lang || '');
         const body = text.replace(/\n$/, '') + '\n';
         const html = escaped ? body : highlightCode(body, name);
         const cls = [name ? `language-${name.replace(/[^\w+.-]/g, '')}` : '', resolveLanguage(name) && !escaped ? 'hljs' : '']
@@ -44,9 +45,9 @@ export function configureMarked(): void {
           // One block per line with its number drawn by CSS (`::before`), so a wrapped line (the PDF wraps)
           // keeps its number beside its first row, and copying takes only the code.
           const lines = splitHighlightedLines(html.replace(/\n$/, '')).map((l) => `<span class="ip-line">${l}</span>`).join('');
-          return `<pre class="ip-numbered" style="counter-reset: ip-line ${start - 1}"><code${cls ? ` class="${cls}"` : ''}>${lines}</code></pre>\n`;
+          return `<pre class="ip-numbered${wrap ? ' ip-wrap' : ''}" style="counter-reset: ip-line ${start - 1}"><code${cls ? ` class="${cls}"` : ''}>${lines}</code></pre>\n`;
         }
-        return `<pre>${code}</pre>\n`;
+        return `<pre${wrap ? ' class="ip-wrap"' : ''}>${code}</pre>\n`;
       },
     },
   });

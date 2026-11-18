@@ -79,6 +79,9 @@ Recognized keys: `Status`, `Date`, `Related commits`, `Related plans`, `Scope`, 
   wrap; code keeps its lines and scrolls sideways when it must. `start=N` after the language
   (```` ```python start=144 ````) adds a line-number gutter counting from N, for excerpts whose prose
   cites line numbers; the gutter is not copied with the code.
+  Add `wrap` to any language fence (`json wrap`, `jsonl wrap`, or `python start=144 wrap`) to wrap
+  long lines in the viewer. PDF code blocks always wrap. Wrapping is display-only: the source and
+  copied text retain their original newlines. This is useful for verbatim tool replies and logs.
   Use `assistant` for mixed assistant transcripts: prose stays plain, XML-style tool-call tags
   (including Qwen's `<function=name>` and `<parameter=name>`) are colored, and JSON inside
   parameters or a `<tool_call>` body gets JSON highlighting. Tag-like text inside quoted JSON
