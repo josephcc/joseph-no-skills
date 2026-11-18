@@ -13,8 +13,8 @@ clean interactive web page instead of raw markdown.
 
 **Always author plans in this format** (the user's standing decision). When the user asks you to
 write or substantially revise a plan, spec, or design doc: load this skill, author in the tagged
-syntax below, lint it, and launch the viewer so they can review. The plan opens with the user's own
-instruction, quoted verbatim (see "The brief" below).
+syntax below, lint it, and launch the viewer so they can review. Keep the user's own instruction
+quoted verbatim in a brief at the end of the plan (see "The brief" below).
 
 Need a shareable copy for people who won't open the viewer? See
 [Export a PDF to share](#export-a-pdf-to-share).
@@ -51,6 +51,11 @@ question](#Q-1)`, `#D-3`, `#T-papers`) lands on that block. Clicking scrolls the
 pointer on the link for ¾ s pops up a scrollable peek of the target and the lines below it, so a
 reader can check a cross-reference without leaving their place. Link freely between sections and
 to questions/decisions by id — the reader never has to hunt.
+
+**Wide-screen contents.** At viewport widths of 1680px or more, the viewer adds a sticky contents
+panel to the left, preserving the document's existing width. It follows the current section and
+uses the document's headings automatically; no extra markup is needed. Smaller windows keep the
+existing layout. The panel is viewer navigation and is not added to PDF exports.
 
 **Figures render from the plan's repo.** A plain markdown image (`![caption](out/figures/x.png)`,
 relative to the plan file, or an absolute path) is served by the viewer through `/api/asset`, so
@@ -157,21 +162,22 @@ to quote, and once the session ends the original survives only in a chat transcr
 reopens. This happened on 2026-09-06: the brief behind an intro-reframing plan had to be dug
 out of a `.jsonl` transcript the next day.
 
-- Every new plan carries `## 0. Brief (verbatim)` directly after the title: the user's
+- Every new plan ends with `## Brief (verbatim)`, after the main content and any appendices: the user's
   instruction word for word, blockquoted, with the date and where it came from (chat message,
   pasted doc, voice note). Fix nothing in it, not even typos.
+- When moving an existing brief, preserve its heading and anchor so existing links keep working.
 - Strip only what the editor appended, never what the user wrote: `<context ref=...>` attachment
   blocks, tool output, and pasted file bodies become a link to the file. Keep `@file` mentions as
   typed, re-pointed to a path that resolves from the plan.
 - Later instructions in the same thread ("also do X", "no, drop Y") go under the same section as
   dated addenda. Never rewrite the earlier text.
-- If you need a paraphrase for the argument, put it below the brief and label it as yours. The
+- If you need a paraphrase for the argument, put it in the main content and label it as yours. The
   preamble's **Scope:** line is a summary, not a substitute.
 - If the brief lives in a file the user wrote (notes, an email), link it under **Inputs:** and
   still quote the parts that drive the plan; linked files move, the plan is the record.
 
 ### Authoring rules
-- The user's original instruction is quoted verbatim in `## 0. Brief (verbatim)` and never
+- The user's original instruction is quoted verbatim in the final brief section and never
   edited; later instructions are appended there as dated addenda (see The brief).
 - Stable, unique ids; never renumber; never delete resolved/superseded items (they collapse).
 - On a review pass, read every `<answer>`, open `<comment>`, and `<check-table>` pick (with
@@ -349,7 +355,7 @@ browser tab to load them.
 
 ## The loop
 
-1. Author/update the plan in this format, opening with the user's brief verbatim → 2. lint → 3. launch the viewer → 4. the user answers
+1. Author/update the plan in this format, keeping the verbatim brief at the end → 2. lint → 3. launch the viewer → 4. the user answers
 questions, picks options, ticks table rows, and comments (saved back into the same `.md`) → 5. they tell you to
 "review my feedback on plan X" → you read the answers + open comments, revise, convert answered
 questions to decisions, and **reply** to comments (the user resolves them) → 6. repeat until the

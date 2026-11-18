@@ -17,7 +17,7 @@ const MAX_ELEMENTS = 60;
 const FLASH_MS = 900;
 
 // Heading text without comment markers: a ◆ target appended to a heading is not part of its name.
-function headingText(h: Element): string {
+export function headingText(h: Element): string {
   const c = h.cloneNode(true) as Element;
   c.querySelectorAll('.ip-hl-target, .ip-cmark').forEach((n) => n.remove());
   return c.textContent ?? '';
@@ -48,7 +48,8 @@ export function resolveAnchor(href: string | null | undefined, root: HTMLElement
 export function scrollToAnchor(href: string, root: HTMLElement, behavior: ScrollBehavior = 'smooth'): boolean {
   const el = resolveAnchor(href, root);
   if (!el) return false;
-  el.scrollIntoView({ behavior, block: 'start' });
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : behavior;
+  el.scrollIntoView({ behavior: motion, block: 'start' });
   el.classList.add('ip-anchor-flash');
   setTimeout(() => el.classList.remove('ip-anchor-flash'), FLASH_MS);
   return true;

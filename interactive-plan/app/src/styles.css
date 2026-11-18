@@ -119,6 +119,52 @@ body {
 .ip-main {
   min-width: 0;
 }
+/* Contents use only the extra width beyond the existing document + comments layout.
+   Keep the breakpoint in sync with App.tsx so hidden navigation has no scroll work. */
+.ip-toc { display: none; }
+@media (min-width: 1680px) {
+  .ip-layout-has-toc {
+    grid-template-columns: 216px minmax(0, 1fr) 320px;
+    max-width: 1680px;
+  }
+  .ip-toc {
+    display: block;
+    position: sticky;
+    top: var(--ip-toc-top, 5rem);
+    max-height: calc(100dvh - var(--ip-toc-top, 5rem) - 1rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    min-width: 0;
+    padding-right: 0.5rem;
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+}
+.ip-toc-title {
+  color: var(--asta-dark-teal);
+  font-weight: 700;
+  padding: 0.35rem 0.6rem 0.65rem;
+}
+.ip-toc ol { list-style: none; padding: 0; margin: 0; }
+.ip-toc a {
+  display: block;
+  padding: 0.4rem 0.55rem;
+  border-left: 2px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  border-radius: 0 5px 5px 0;
+}
+.ip-toc-subsection a { padding-left: 1.2rem; font-size: 0.75rem; }
+.ip-toc a:hover { color: var(--asta-dark-teal); background: var(--asta-cream); }
+.ip-toc a[aria-current='location'] {
+  color: var(--asta-dark-teal);
+  background: var(--asta-cream);
+  border-left-color: var(--asta-teal);
+  font-weight: 600;
+}
+.ip-toc a:focus-visible { outline: 2px solid var(--asta-teal); outline-offset: -2px; }
 .ip-rail {
   position: sticky;
   top: 5rem;

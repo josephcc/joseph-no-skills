@@ -13,7 +13,9 @@ import {
 import { CheckList, CheckTable, DecisionStack, FindingMatrix, QuestionCard } from './blocks';
 import { CommentRail } from './comments';
 import { Markdown } from './markdown';
-import { AnchorPeek, assignHeadingIds, jumpToAnchor, scrollToAnchor } from './peek';
+import { AnchorPeek, assignHeadingIds, headingText, jumpToAnchor, scrollToAnchor } from './peek';
+import { contentsEntries, type ContentsEntry } from './contents';
+import { TableOfContents } from './TableOfContents';
 import type {
   Block,
   CheckBlock,
@@ -85,6 +87,10 @@ export function App() {
   const [elComposer, setElComposer] = useState<{ block: Block; text: string; x: number; y: number } | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const narrow = useMedia(NARROW);
+  // Enough width for the existing 1440px layout plus a 216px TOC and 24px gap.
+  // Keep in sync with the contents media query in styles.css.
+  const wide = useMedia('(min-width: 1680px)');
+  const [contents, setContents] = useState<ContentsEntry[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
   const hashRef = useRef(hash);
@@ -384,6 +390,8 @@ export function App() {
     const root = mainRef.current;
     if (!root || content == null) return;
     assignHeadingIds(root);
+    setContents(contentsEntries([...root.querySelectorAll<HTMLElement>('[data-block-index] > .ip-md :is(h1, h2, h3, h4, h5, h6)')]
+      .map((h) => ({ id: h.id, title: headingText(h).trim(), level: Number(h.tagName.slice(1)) }))));
     if (!scrolledToHash.current && location.hash) {
       scrolledToHash.current = true;
       requestAnimationFrame(() => scrollToAnchor(location.hash, root, 'auto'));
@@ -466,6 +474,7 @@ export function App() {
   }
 
   const openCount = plan.blocks.filter((b) => b.type === 'question' && b.status === 'open').length;
+  const showContents = wide && !narrow && contents.length > 1;
 
 
   // Download the plan as a PDF. The daemon renders it (see /api/pdf); we only trigger the
@@ -574,7 +583,8 @@ export function App() {
         </div>
       )}
 
-      <div className="ip-layout">
+      <div className={`ip-layout${showContents ? ' ip-layout-has-toc' : ''}`}>
+        {showContents && <TableOfContents entries={contents} root={mainRef} />}
         <main className="ip-main" ref={mainRef} onClick={onMainClick} onMouseUp={captureSelection}>
           {rendered}
         </main>

@@ -58,6 +58,12 @@ Recognized keys: `Status`, `Date`, `Related commits`, `Related plans`, `Scope`, 
 
 ### Auto-rendered (no tag needed)
 
+- **Contents panel** — at viewport widths of 1680px or more, a sticky left panel links to the
+  document's first two section levels (normally h2/h3; a lone h1 title is omitted). It uses the
+  existing heading ids, follows the current section while scrolling, and updates when the plan
+  reloads. Long lists scroll within the panel. Its extra width preserves the document and comment
+  columns; smaller windows and the phone layout hide it. Plans with fewer than two entries omit
+  it. Links support keyboard navigation and browser history. This viewer navigation is not printed.
 - **Code references** — `file.ts:123`, `App.tsx:1318-1370`, bare 7–40 char commit SHAs, and
   `#123` / PR URLs are auto-linkified (hover shows the path; click opens it / the PR).
 - **Inter-plan links** — a plain relative/absolute markdown link to another `.md` plan
@@ -413,10 +419,12 @@ race on the same file.
 
 ## Authoring guidance for agents
 
-**Open with the brief.** Directly after the title, a `## 0. Brief (verbatim)` section quotes the
-user's original instruction word for word (blockquoted, dated, with its source), followed by dated
-addenda for later instructions in the same thread. It is plain markdown, not a tag, and the agent
-never edits it; paraphrases go below it and are labelled as the agent's. See SKILL.md, "The brief".
+**Keep the brief at the end.** After the main content and any appendices, a `## Brief (verbatim)`
+section quotes the user's original instruction word for word (blockquoted, dated, with its source),
+followed by dated addenda for later instructions in the same thread. Preserve an existing brief's
+heading and anchor when moving it, so links keep working. It is plain markdown, not a tag, and the
+agent never edits the quoted text. Any paraphrase belongs in the main content and is labelled as
+the agent's. See SKILL.md, "The brief".
 
 When writing or updating a plan in this format:
 
