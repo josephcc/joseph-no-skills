@@ -16,6 +16,7 @@ import { Markdown } from './markdown';
 import { AnchorPeek, assignHeadingIds, headingText, jumpToAnchor, scrollToAnchor } from './peek';
 import { contentsEntries, type ContentsEntry } from './contents';
 import { TableOfContents } from './TableOfContents';
+import { nextHeaderCompact } from './headerScroll';
 import type {
   Block,
   CheckBlock,
@@ -96,6 +97,7 @@ export function App() {
   const hashRef = useRef(hash);
   hashRef.current = hash;
   const mainRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
 
   // Close the PDF menu on a click anywhere else.
   useEffect(() => {
@@ -126,13 +128,14 @@ export function App() {
     });
   }, [planPath]);
 
-  // Condense the header once the user scrolls past the top. Use hysteresis
-  // (collapse at 64px, only re-expand below 8px) so the layout shift from
-  // collapsing — the header is sticky and shrinks — can't bounce scrollY back
-  // across a single threshold and flicker the header open/closed.
+  // Account for the header's height: browser scroll anchoring compensates when
+  // it expands/collapses. A fixed 64px/8px gap loops on a tall preamble.
   useEffect(() => {
-    const onScroll = () =>
-      setScrolled((cur) => (cur ? window.scrollY > 8 : window.scrollY > 64));
+    const onScroll = () => {
+      const y = window.scrollY;
+      const height = headerRef.current?.getBoundingClientRect().height ?? 0;
+      setScrolled((cur) => nextHeaderCompact(cur, y, height));
+    };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -506,7 +509,7 @@ export function App() {
 
   return (
     <div className="ip-app">
-      <header className={`ip-header ${scrolled ? 'ip-header-compact' : ''}`}>
+      <header ref={headerRef} className={`ip-header ${scrolled ? 'ip-header-compact' : ''}`}>
         <div className="ip-header-main">
           <h1>{plan.title ?? 'Plan'}</h1>
           {plan.preamble.length > 0 && (
