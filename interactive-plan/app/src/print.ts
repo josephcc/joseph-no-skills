@@ -450,12 +450,12 @@ export const PRINT_CSS = `
 @page { size: A4; margin: 16mm 15mm 18mm; }
 :root { --ink:#1a1f26; --accent:#0a6c74; --accent-d:#0a2b30; --wash:#f4f9fa; --line:#d7e3e5; }
 * { box-sizing: border-box; }
-body { font: 10pt/1.5 -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink);
+body { font: 9pt/1.5 -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink);
        margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-h1 { font-size: 19pt; line-height: 1.2; margin: 0 0 10px; color: var(--accent-d); letter-spacing: -.2px; }
-h2 { font-size: 12.5pt; margin: 18px 0 7px; color: var(--accent); border-bottom: 1px solid var(--line);
+h1 { font-size: 18pt; line-height: 1.2; margin: 0 0 10px; color: var(--accent-d); letter-spacing: -.2px; }
+h2 { font-size: 11.5pt; margin: 18px 0 7px; color: var(--accent); border-bottom: 1px solid var(--line);
      padding-bottom: 4px; break-after: avoid; }
-h3 { font-size: 10.5pt; margin: 16px 0 6px; color: #22333a; break-after: avoid; }
+h3 { font-size: 10pt; margin: 16px 0 6px; color: #22333a; break-after: avoid; }
 p { margin: 8px 0; } ul, ol { margin: 8px 0 8px 18px; padding: 0; } li { margin: 3px 0; }
 blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: #46555e; }
 strong { color: var(--accent-d); }
@@ -465,18 +465,18 @@ a { color: var(--accent); text-decoration: none; }
    still fits a page (A4 less margins is ~263mm). */
 img { display: block; max-width: 100%; max-height: 230mm; width: auto; height: auto;
       margin: 10px auto; break-inside: avoid; }
-table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 8.5pt; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 8pt; }
 thead { display: table-header-group; }  /* repeat headers when a table spans pages */
 tr { break-inside: avoid; }
 th { background: var(--accent); color: #fff; text-align: left; padding: 5px 8px; font-weight: 600; }
 td { padding: 4px 8px; border-bottom: 1px solid #e4ebed; vertical-align: top; }
 tr:nth-child(even) td { background: #fafcfc; }
-code { font: 8.5pt "SF Mono", Menlo, monospace; background: #eef4f5; padding: 1px 4px;
+code { font: 8pt "SF Mono", Menlo, monospace; background: #eef4f5; padding: 1px 4px;
        border-radius: 3px; color: #0a4f55; }
 pre { background: #f7fafa; border: 1px solid #dde7e9; border-radius: 4px; padding: 10px 12px;
       white-space: pre-wrap; overflow-wrap: anywhere;
       font: 7.5pt/1.35 "SF Mono", Menlo, monospace; overflow: hidden; break-inside: avoid; }
-/* Inline code uses 8.5pt; fenced code must inherit the smaller block font. */
+/* Inline code uses 8pt; fenced code must inherit the smaller block font. */
 pre code { font: inherit; background: none; padding: 0; }
 pre.ip-numbered .ip-line { display: block; position: relative; padding-left: 3.6em; min-height: 1.2em; counter-increment: ip-line; }
 pre.ip-numbered .ip-line::before { content: counter(ip-line); position: absolute; left: 0; width: 2.8em; text-align: right; color: #8a9b9d; }
@@ -490,7 +490,7 @@ pre.ip-numbered .ip-line::before { content: counter(ip-line); position: absolute
 .hljs-deletion { color: #a3221a; }
 .pmetacard { border-left: 3px solid var(--accent); background: var(--wash); padding: 10px 14px;
              margin: 0 0 20px; }
-.pmetacard div { margin: 2px 0; font-size: 9pt; color: #33424d; }
+.pmetacard div { margin: 2px 0; font-size: 8.5pt; color: #33424d; }
 .pmetacard b { color: var(--accent); }
 .pcall { border: 1px solid var(--line); border-left-width: 4px; border-radius: 4px;
          background: #fcfdfd; padding: 10px 14px; margin: 12px 0; break-inside: avoid; }
@@ -510,8 +510,8 @@ pre.ip-numbered .ip-line::before { content: counter(ip-line); position: absolute
 .pb-p0 { background: #c8102e; } .pb-p1 { background: #ff8a3d; color: #3a1500; }
 .pb-p2 { background: #ffd24d; color: #3a2e00; } .pb-p3 { background: #cdd8db; color: #3c4a4f; }
 .pb-open { background: #6d5bd0; } .pb-answered { background: var(--accent); }
-.pcall h4 { margin: 0 0 5px; font-size: 11pt; color: var(--accent-d); }
-.pwhy, .pans { margin-top: 8px; padding-top: 7px; border-top: 1px dashed #b9d3d6; font-size: 9pt; }
+.pcall h4 { margin: 0 0 5px; font-size: 10.5pt; color: var(--accent-d); }
+.pwhy, .pans { margin-top: 8px; padding-top: 7px; border-top: 1px dashed #b9d3d6; font-size: 8.5pt; }
 .pwhy b, .pans b { color: var(--accent); }
 .popts { list-style: none; margin: 6px 0 0; } .popts > li { margin: 5px 0; padding-left: 10px;
   border-left: 2px solid #e4ebed; }
@@ -520,7 +520,7 @@ pre.ip-numbered .ip-line::before { content: counter(ip-line); position: absolute
 .popts-review > li.pother { opacity: .78; }
 .pchosen-mark { display: inline-block; margin-left: 6px; font-size: 7.5pt; font-weight: 700; letter-spacing: .4px;
   text-transform: uppercase; color: #fff; background: var(--accent); padding: 1px 6px; border-radius: 3px; }
-.pnote { margin: 5px 0; font-size: 9pt; } .pnote b { color: var(--accent); }
+.pnote { margin: 5px 0; font-size: 8.5pt; } .pnote b { color: var(--accent); }
 mark.phl { background: #fff3bf; color: inherit; padding: 0 1px; border-radius: 2px; }
 /* The anchor is machinery, not a link — it must leave no trace on the page. Its only job is to
    make the browser emit a /Link annotation whose rectangle annotate.ts can read. */
@@ -538,7 +538,7 @@ sup.phlref { font-size: 7pt; color: var(--accent); background: #eef4f5; padding:
         font-size: 8pt; line-height: 10px; text-align: center; color: var(--accent); }
 .pdone { color: #7d8f96; text-decoration: line-through; }
 .ptable { margin: 14px 0; }
-.ptable h4 { margin: 0 0 5px; font-size: 11pt; color: var(--accent-d); }
+.ptable h4 { margin: 0 0 5px; font-size: 10.5pt; color: var(--accent-d); }
 .pb-table { background: #6d5bd0; }
 .pctable .pcbox { width: 16px; text-align: center; color: var(--accent); font-weight: 700; }
 .pctable tr.pchecked td { background: var(--wash); }

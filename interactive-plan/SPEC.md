@@ -87,7 +87,7 @@ Recognized keys: `Status`, `Date`, `Related commits`, `Related plans`, `Scope`, 
   cites line numbers; the gutter is not copied with the code.
   Add `wrap` to any language fence (`json wrap`, `jsonl wrap`, or `python start=144 wrap`) to wrap
   long lines in the viewer. PDF code blocks use 7.5pt monospace text with a 1.35 line height and always wrap;
-  inline code uses 8.5pt. Wrapping is display-only: the source and
+  inline code uses 8pt. Wrapping is display-only: the source and
   copied text retain their original newlines. This is useful for verbatim tool replies and logs.
   Use `assistant` for mixed assistant transcripts: prose stays plain, XML-style tool-call tags
   (including Qwen's `<function=name>` and `<parameter=name>`) are colored, and JSON inside
@@ -97,7 +97,7 @@ Recognized keys: `Status`, `Date`, `Related commits`, `Related plans`, `Scope`, 
   [The runnable examples](examples/code-blocks.plan.md) cover ordinary languages, numbered
   excerpts, and both supported tool-call styles. The same examples are used in renderer tests.
 - **Tables, lists, headings, blockquotes** — standard markdown rendering, styled. PDF prose uses
-  10pt text with a 1.5 line height; headings and table text are sized to match.
+  9pt text with a 1.5 line height; headings and table text are sized to match.
 
 ---
 
