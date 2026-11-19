@@ -523,6 +523,17 @@ export function replaceBlock(raw: string, range: { start: number; end: number },
   return raw.slice(0, range.start) + replacement + raw.slice(range.end);
 }
 
+/** Remove a block and close the gap it leaves: the newlines on either side of it become at most
+ *  one blank line. Only that seam changes. Blank lines elsewhere, in particular a code block's
+ *  doubled blank lines, are part of the plan's text and stay as written. */
+export function removeBlock(raw: string, range: { start: number; end: number }): string {
+  const before = raw.slice(0, range.start);
+  const after = raw.slice(range.end);
+  const trailing = before.length - before.replace(/\n+$/, '').length;
+  const leading = after.length - after.replace(/^\n+/, '').length;
+  return before.slice(0, before.length - trailing) + '\n'.repeat(Math.min(trailing + leading, 2)) + after.slice(leading);
+}
+
 // --- highlight anchoring ------------------------------------------------------
 
 function escapeRegExp(s: string): string {

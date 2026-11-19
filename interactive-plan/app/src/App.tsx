@@ -6,6 +6,7 @@ import {
   encodeEntities,
   parsePlan,
   removeHighlight,
+  removeBlock,
   replaceBlock,
   serializeBlock,
   wrapNthOccurrence,
@@ -324,12 +325,12 @@ export function App() {
     editBlock(c, { ...c, notes: c.notes.map((n, i) => (i === noteIndex ? { ...n, body } : n)) });
 
   // Delete a whole thread: strip its highlight/target anchor(s), then drop the
-  // <comment> block and collapse the blank lines it leaves behind.
+  // <comment> block and close the gap it leaves (only there: code blocks keep their blank lines).
   const onDeleteThread = (c: CommentBlock) => {
     if (content == null) return;
     let next = removeHighlight(content, c.id);
     const cb = parsePlan(next).blocks.find((b) => b.type === 'comment' && b.id === c.id);
-    if (cb) next = replaceBlock(next, cb.range, '').replace(/\n{3,}/g, '\n\n');
+    if (cb) next = removeBlock(next, cb.range);
     if (activeComment === c.id) setActiveComment(null);
     commit(next);
   };

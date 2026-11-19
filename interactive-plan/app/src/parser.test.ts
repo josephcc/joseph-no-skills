@@ -5,6 +5,7 @@ import {
   lintPlan,
   parsePlan,
   removeHighlight,
+  removeBlock,
   replaceBlock,
   serializeBlock,
   serializeComment,
@@ -231,5 +232,22 @@ describe('user-text encode/decode at the file boundary', () => {
     const round = parsePlan(serializeComment(c)).blocks.find((b) => b.type === 'comment') as CommentBlock;
     expect(round.notes).toHaveLength(1);
     expect(round.notes[0].body).toBe('use </note> & <ok> carefully');
+  });
+});
+
+describe('removeBlock', () => {
+  it('closes only the gap the block leaves, keeping a code block\'s doubled blank lines', () => {
+    const code = '```python\ndef a():\n    pass\n\n\ndef b():\n    pass\n```';
+    const raw = `Intro.\n\n${code}\n\n<comment id="c1" status="open" kind="nit">\n  <note by="user" at="2026-01-01T00:00">x</note>\n</comment>\n\nOutro.\n`;
+    const c = parsePlan(raw).blocks.find((b) => b.type === 'comment')!;
+    const out = removeBlock(raw, c.range);
+    expect(out).toBe(`Intro.\n\n${code}\n\nOutro.\n`);
+    expect(out).toContain('pass\n\n\ndef b');
+  });
+
+  it('joins blocks written back to back without adding a gap', () => {
+    const raw = 'A\n<comment id="c1" status="open" kind="nit">\n  <note by="user" at="2026-01-01T00:00">x</note>\n</comment><check id="k1" status="todo">t</check>\n';
+    const c = parsePlan(raw).blocks.find((b) => b.type === 'comment')!;
+    expect(removeBlock(raw, c.range)).toBe('A\n<check id="k1" status="todo">t</check>\n');
   });
 });
