@@ -699,7 +699,10 @@ def _apply(rv: Review, dry_run: bool, words: bool) -> dict:
         blocked = sorted(i for i in amends if i in stale)
         if blocked:
             raise ApplyError("these edits no longer match the paper, so they cannot be amended: " + ", ".join(blocked))
-        for eid in sorted(amends):
+        # Inbox order, not sorted by id: that is the order the author queued
+        # them in, and amending an outer edit can hide an inner one, so running
+        # them out of order could defer an amendment that was ready to go.
+        for eid in amends:
             if not _do_amend(eid):
                 deferred.add(eid)
 
