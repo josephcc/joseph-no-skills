@@ -902,3 +902,4 @@ kbd {
    2026-11-27). Hidden rather than unmounted, so its scroll and filter survive. */
 .cols.no-side { grid-template-columns: minmax(0, 1fr) 380px; }
 .cols.no-side .sidebar { display: none; }
+.agent-err { font-size: 11px; color: #b42318; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

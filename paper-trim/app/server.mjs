@@ -268,6 +268,11 @@ async function runServer() {
 
   // The author's own wording for one edit. Like /api/decide this only queues an
   // operation; trim.py apply remains the only thing that writes a .tex file.
+  //
+  // Both routes pass the text as `--text=<value>`, not `--text <value>`: with a
+  // space, argparse classifies a dash-leading value as an option and fails with
+  // "expected one argument". `-x`, `--resolve` and a bare `--` all hit it, and
+  // an amendment carries raw LaTeX, which can start with anything.
   app.post('/api/amend', (req, res) => {
     const dir = need(req, res, 'body');
     if (!dir) return;
@@ -279,7 +284,7 @@ async function runServer() {
     // The span is LaTeX source, and empty is legitimate (it makes the cut a
     // deletion), so only the upper bound is worth guarding.
     if (text.length > 20000) return res.status(400).json({ error: 'text is too long for one edit' });
-    runTrim(dir, ['amend', '--text', text, '--', edit], { json: false })
+    runTrim(dir, ['amend', `--text=${text}`, '--', edit], { json: false })
       .then(() => {
         stateCache.delete(dir);
         res.json({ ok: true });
@@ -298,7 +303,7 @@ async function runServer() {
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     if (!text) return res.status(400).json({ error: 'a comment needs text' });
     if (text.length > 4000) return res.status(400).json({ error: 'comment is too long' });
-    runTrim(dir, ['comment', '--text', text, '--', group], { json: false })
+    runTrim(dir, ['comment', `--text=${text}`, '--', group], { json: false })
       .then(() => {
         stateCache.delete(dir);
         res.json({ ok: true });

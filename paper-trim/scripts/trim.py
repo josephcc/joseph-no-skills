@@ -515,6 +515,11 @@ def status(rv: Review, words_now: int | None = None) -> dict:
     # [B] comment threads, indexed by the group they hang off, so the page can
     # show the conversation beside the decision it is about.
     inbox_now = rv.inbox()
+    # An amendment changes no side, so the side comparison below cannot see it.
+    # Counted here or the page's "Write to paper" stays disabled and the op is
+    # stranded in the inbox (Codex audit, 2026-11-27).
+    pending_amends = {str(o.get("target")) for o in inbox_now
+                      if o.get("op") == "amend" and o.get("status") == "pending"}
     threads_by_group: dict[str, list[dict]] = {}
     for root in [o for o in inbox_now if o.get("op") == "comment"]:
         threads_by_group.setdefault(str(root.get("target")), []).append({
@@ -550,7 +555,8 @@ def status(rv: Review, words_now: int | None = None) -> dict:
             "moot": next((moot[e["id"]] for e in mine if moot.get(e["id"]) and moot[e["id"]] != gid), None),
             "stale": any(e["id"] in stale for e in mine),
             "note": (dec.get(gid) or {}).get("note"),
-            "pending": any(e["side"] != w for e in mine if not (moot.get(e["id"]) and moot[e["id"]] != gid)),
+            "pending": (any(e["side"] != w for e in mine if not (moot.get(e["id"]) and moot[e["id"]] != gid))
+                        or any(e["id"] in pending_amends for e in mine)),
             "threads": threads_by_group.get(gid, []),
         }
     counts = {"applied": {"total": 0, "unreviewed": 0, "kept": 0, "reverted": 0, "hidden": 0},
@@ -670,6 +676,15 @@ def _apply(rv: Review, dry_run: bool, words: bool) -> dict:
         blocked = sorted(i for i in amends if i in stale)
         if blocked:
             raise ApplyError("these edits no longer match the paper, so they cannot be amended: " + ", ".join(blocked))
+        # A hidden edit comes back only when its host's text still matches
+        # cur_text(x) at rel. Rewriting `new` while it is hidden would make the
+        # restore hunt for text the host's side never held, stranding the edit
+        # with inside/start=None for good (Codex audit, 2026-11-27).
+        buried = sorted(i for i in amends if by_id[i].get("inside"))
+        if buried:
+            raise ApplyError(
+                "these edits are hidden inside an accepted proposal, so they cannot be amended "
+                "until it is rejected: " + ", ".join(buried))
         for eid, text in amends.items():
             ed = by_id[eid]
             if ed.get("new_was") is None:

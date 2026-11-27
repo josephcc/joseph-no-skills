@@ -824,3 +824,55 @@ def test_status_counts_open_threads(paper: Path, review: Path, capsys):
     capsys.readouterr()
     trim.main(["-d", str(review), "status"])
     assert "1 open thread" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------------------------
+# found by the Codex audit of [A]/[B]/[C]
+# ---------------------------------------------------------------------------------------------
+def test_an_amendment_alone_counts_as_work_waiting_to_be_written(paper: Path, review: Path):
+    # The page enables "Write to paper" from status.pending, which only counted
+    # side transitions. An amendment changes no side, so rewording an already
+    # live cut left the op stranded in the inbox with the button greyed out.
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    apply(review)
+    assert trim.status(trim.Review(review))["pending"] == 0
+    amend(review, eid, "to arrange")
+    st = trim.status(trim.Review(review))
+    assert st["pending"] >= 1
+    assert st["groups"][eid]["pending"] is True
+
+
+def test_amending_an_edit_hidden_inside_a_proposal_is_refused(paper: Path, review: Path):
+    # A hidden edit comes back only when its host's text still matches
+    # cur_text(x) at rel. Rewriting `new` while it is hidden means the restore
+    # looks for text the host's side never had, so the edit would be stranded
+    # with inside/start=None for good.
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    live = "One of the central aims of a survey is to organize the work that came before it."
+    gid = a_proposal(review, old=live, new="A survey organizes prior work.")
+    decide(review, gid, "accept")
+    apply(review)
+    assert load_edits(review)[eid].get("inside") == gid   # hidden by the proposal
+
+    amend(review, eid, "to arrange")
+    with pytest.raises(trim.ApplyError, match="hidden"):
+        trim.apply(trim.Review(review), words=False)
+
+
+def test_a_hidden_edit_still_restores_after_a_refused_amendment(paper: Path, review: Path):
+    original = (paper / "intro.tex").read_text()
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    live = "One of the central aims of a survey is to organize the work that came before it."
+    gid = a_proposal(review, old=live, new="A survey organizes prior work.")
+    decide(review, gid, "accept")
+    apply(review)
+    # Reject the proposal; the hidden cut must come back intact and revert cleanly.
+    decide(review, gid, "reject")
+    apply(review)
+    assert load_edits(review)[eid].get("inside") in (None, "")
+    decide(review, eid, "revert")
+    apply(review)
+    assert (paper / "intro.tex").read_text() == original

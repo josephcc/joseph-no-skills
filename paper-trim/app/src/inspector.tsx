@@ -66,8 +66,10 @@ function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edi
     setText(e.new_src);
     setOpen(false);
   }, [e.id, e.new_src]);
-  // Stale means it is not where it says it is; amending would write into the wrong span.
-  if (e.stale) return null;
+  // Stale means it is not where it says it is; amending would write into the
+  // wrong span. Hidden (inside an accepted proposal) is worse: rewriting `new`
+  // while it is hidden strands it for good, so apply refuses — don't offer it.
+  if (e.stale || e.inside) return null;
   if (!open) {
     return (
       <button className="link amend-open" onClick={() => setOpen(true)} title="Replace this wording with your own">

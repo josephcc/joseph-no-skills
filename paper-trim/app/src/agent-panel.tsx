@@ -134,6 +134,14 @@ export function AgentPanel({ bridge, onClose }: { bridge: { page: PageConnection
         <span className="agent-title">Local Claude</span>
         <span className={`agent-state ${ctx.connected ? 'on' : ''}`}>{ctx.label || ctx.state}</span>
         <span className="agent-spacer" />
+        {/* Replacing the header also replaces the connector's built-in error
+            row, so a failed connection or thread would otherwise show only a
+            state word with no reason (Codex audit, 2026-11-27). */}
+        {ctx.error && (
+          <span className="agent-err" title={ctx.error}>
+            {ctx.error.slice(0, 60)}
+          </span>
+        )}
         {ctx.conn ? (
           <button className="btn ghost" onClick={() => ctx.actions.disconnect()} title="End this chat">
             Disconnect
