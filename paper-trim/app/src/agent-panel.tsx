@@ -8,7 +8,7 @@
 // panel reads the thread, revises, and replies.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { connect, type ConnectorStatus, type PageConnection } from 'webmcp-connector';
-import { AgentChat } from 'webmcp-connector/react';
+import { AgentChat, type AgentChatHeaderContext } from 'webmcp-connector/react';
 
 import { formatContext, instructionsFor, loopbackDaemonUrl, plainName, snapshot, summaryFor, threadRows, type ThreadRow } from './agent';
 import type { State } from './types';
@@ -124,10 +124,30 @@ export function useAgentPage(
 
 /** The chat itself, in a panel the author can close. */
 export function AgentPanel({ bridge, onClose }: { bridge: { page: PageConnection; status: ConnectorStatus }; onClose: () => void }) {
+  // The header REPLACES the connector's own, so it has to carry the connect
+  // control: without it the panel says "Connect to start a chat" and offers no
+  // way to do it. `autoConnect` handles the common case; this is the manual
+  // path for a daemon that arrives late or releases the chat when idle.
   const renderHeader = useCallback(
-    () => (
+    (ctx: AgentChatHeaderContext) => (
       <div className="agent-head">
         <span className="agent-title">Local Claude</span>
+        <span className={`agent-state ${ctx.connected ? 'on' : ''}`}>{ctx.label || ctx.state}</span>
+        <span className="agent-spacer" />
+        {ctx.conn ? (
+          <button className="btn ghost" onClick={() => ctx.actions.disconnect()} title="End this chat">
+            Disconnect
+          </button>
+        ) : (
+          <button
+            className="btn yes"
+            disabled={ctx.busy || !ctx.connected}
+            onClick={() => ctx.actions.connect()}
+            title={ctx.connected ? 'Start a chat about this review' : 'Waiting for the local daemon'}
+          >
+            {ctx.busy ? 'Connecting…' : 'Connect'}
+          </button>
+        )}
         <button className="btn ghost" onClick={onClose} title="Hide the agent panel">
           Close
         </button>
@@ -141,7 +161,7 @@ export function AgentPanel({ bridge, onClose }: { bridge: { page: PageConnection
           max-height:70vh, for pages that embed the chat inline. This panel IS
           the full height, so the class below undoes that cap — without it the
           chat bunches at the top and leaves the panel half empty. */}
-      <AgentChat page={bridge.page} className="pt-chat" renderHeader={renderHeader} />
+      <AgentChat page={bridge.page} className="pt-chat" autoConnect renderHeader={renderHeader} />
     </aside>
   );
 }

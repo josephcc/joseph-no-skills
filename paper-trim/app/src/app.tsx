@@ -340,7 +340,7 @@ export function App() {
 
   const c = st.counts;
   return (
-    <div className="shell">
+    <div className={`shell ${agentOpen ? 'with-agent' : ''}`}>
       <header className="top">
         <div className="brand">
           <span className="logo">paper-trim</span>

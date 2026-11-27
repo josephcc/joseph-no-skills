@@ -864,6 +864,11 @@ kbd {
 .threads .btn { margin-top: 6px; }
 
 /* [C] the embedded agent panel */
+/* Push, don't overlay (Joseph, 2026-11-27): the panel is fixed, so the shell
+   reserves its width instead. Reading the paper beside the chat is the point;
+   covering the right edge of the column defeats it. */
+.shell.with-agent { padding-right: var(--agent-w, 380px); }
+.shell.with-agent .top { padding-right: 12px; }
 /* Undo the connector's inline-embed sizing: here the chat fills the panel. */
 .agent-panel .pt-chat {
   flex: 1; min-height: 0; max-height: none; height: 100%;
@@ -875,7 +880,7 @@ kbd {
 .agent-panel .wmc-foot a { color: #5b6b73; text-decoration: none; font-size: 11px; }
 .agent-panel .wmc-foot a:hover { color: #11181c; text-decoration: underline; }
 .agent-panel {
-  position: fixed; right: 0; top: 0; bottom: 0; width: 380px; z-index: 40;
+  position: fixed; right: 0; top: 0; bottom: 0; width: var(--agent-w, 380px); z-index: 40;
   display: flex; flex-direction: column; background: #fff;
   border-left: 1px solid #d9e0e4; box-shadow: -6px 0 18px rgba(16, 32, 40, 0.08);
 }
@@ -887,3 +892,8 @@ kbd {
 .agent-offline { padding-bottom: 12px; }
 .agent-offline p { margin: 12px 10px; font-size: 12px; line-height: 1.6; color: #4a5b66; }
 .actions .btn.ghost.on { background: #e2e8ea; }
+
+.agent-state { font-size: 11px; color: #5b6b73; }
+.agent-state.on { color: #15803d; font-weight: 600; }
+.agent-spacer { flex: 1; }
+.agent-head .btn { padding: 2px 8px; font-size: 12px; }
