@@ -292,6 +292,9 @@ export function App() {
         case 'f':
           setView((v) => (v === 'final' ? 'changes' : 'final'));
           break;
+        case '[':
+          setSideOpen((v) => !v);
+          break;
         default:
           return;
       }
@@ -304,6 +307,23 @@ export function App() {
   // [C] the embedded agent. It reads what is on screen through refs, so the
   // tools always see the current state rather than the one at registration.
   const [agentOpen, setAgentOpen] = useState(false);
+  // Four columns at once (list, paper, inspector, agent) is too much, so the
+  // list collapses. Hidden, not unmounted: its scroll position and filter
+  // survive the round trip. Remembered, because it is a working preference.
+  const [sideOpen, setSideOpen] = useState(() => {
+    try {
+      return localStorage.getItem('paper-trim.sidebar') !== 'closed';
+    } catch {
+      return true;   // private mode, or storage disabled
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('paper-trim.sidebar', sideOpen ? 'open' : 'closed');
+    } catch {
+      /* not worth failing a render over */
+    }
+  }, [sideOpen]);
   const latestForAgent = useCallback(() => ({ state: st, selected }), [st, selected]);
   const agentActions = useMemo(
     () => ({
@@ -365,6 +385,14 @@ export function App() {
               Final
             </button>
           </div>
+          <button
+            className="btn ghost"
+            onClick={() => setSideOpen((v) => !v)}
+            title={`${sideOpen ? 'Hide' : 'Show'} the list of decisions ([)`}
+            aria-pressed={!sideOpen}
+          >
+            {sideOpen ? 'Hide list' : 'Show list'}
+          </button>
           <button className="btn ghost" onClick={goNext}>
             Next to decide
           </button>
@@ -390,7 +418,7 @@ export function App() {
           outside this review; apply refuses to write them.
         </div>
       )}
-      <main className="cols">
+      <main className={`cols ${sideOpen ? '' : 'no-side'}`}>
         <Sidebar
           doc={doc}
           st={groups}
