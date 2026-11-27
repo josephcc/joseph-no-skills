@@ -864,6 +864,16 @@ kbd {
 .threads .btn { margin-top: 6px; }
 
 /* [C] the embedded agent panel */
+/* Undo the connector's inline-embed sizing: here the chat fills the panel. */
+.agent-panel .pt-chat {
+  flex: 1; min-height: 0; max-height: none; height: 100%;
+  border: 0; border-radius: 0;
+}
+.agent-panel .wmc-input { padding: 8px 10px; align-items: flex-end; }
+.agent-panel .wmc-input textarea { resize: vertical; min-height: 3.4rem; max-height: 50vh; }
+.agent-panel .wmc-foot { padding: 4px 10px 8px; border-top: 1px solid #eef2f3; }
+.agent-panel .wmc-foot a { color: #5b6b73; text-decoration: none; font-size: 11px; }
+.agent-panel .wmc-foot a:hover { color: #11181c; text-decoration: underline; }
 .agent-panel {
   position: fixed; right: 0; top: 0; bottom: 0; width: 380px; z-index: 40;
   display: flex; flex-direction: column; background: #fff;

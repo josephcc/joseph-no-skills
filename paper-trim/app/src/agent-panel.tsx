@@ -137,7 +137,11 @@ export function AgentPanel({ bridge, onClose }: { bridge: { page: PageConnection
   );
   return (
     <aside className="agent-panel">
-      <AgentChat page={bridge.page} renderHeader={renderHeader} />
+      {/* The connector's own stylesheet pins its root to min-height:24rem /
+          max-height:70vh, for pages that embed the chat inline. This panel IS
+          the full height, so the class below undoes that cap — without it the
+          chat bunches at the top and leaves the panel half empty. */}
+      <AgentChat page={bridge.page} className="pt-chat" renderHeader={renderHeader} />
     </aside>
   );
 }
