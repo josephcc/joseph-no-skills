@@ -176,6 +176,8 @@ export interface State {
   };
   stale: string[];
   pending: number;
+  /** [B] comment threads still waiting on the agent. */
+  threads: number;
 }
 
 export interface ApplyReport {

@@ -862,3 +862,18 @@ kbd {
 }
 .thread-box:focus { outline: 2px solid #3b82f6; outline-offset: -1px; border-color: #3b82f6; }
 .threads .btn { margin-top: 6px; }
+
+/* [C] the embedded agent panel */
+.agent-panel {
+  position: fixed; right: 0; top: 0; bottom: 0; width: 380px; z-index: 40;
+  display: flex; flex-direction: column; background: #fff;
+  border-left: 1px solid #d9e0e4; box-shadow: -6px 0 18px rgba(16, 32, 40, 0.08);
+}
+.agent-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-bottom: 1px solid #e6ecee; background: #f6f8f9;
+}
+.agent-title { font-weight: 600; font-size: 13px; color: #11181c; }
+.agent-offline { padding-bottom: 12px; }
+.agent-offline p { margin: 12px 10px; font-size: 12px; line-height: 1.6; color: #4a5b66; }
+.actions .btn.ghost.on { background: #e2e8ea; }

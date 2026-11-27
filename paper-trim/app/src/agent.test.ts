@@ -1,0 +1,113 @@
+import { describe, expect, test } from 'vitest';
+
+import { formatContext, instructionsFor, loopbackDaemonUrl, plainName, snapshot, threadRows } from './agent';
+import type { State } from './types';
+
+const EMPTY_COUNTS: State['counts'] = {
+  applied: { total: 0, unreviewed: 0, kept: 0, reverted: 0, hidden: 0 },
+  proposed: { total: 0, undecided: 0, accepted: 0, rejected: 0 },
+};
+
+const state = (over: Partial<State> = {}): State =>
+  ({
+    title: 'Trim to 13,200',
+    budget: 13200,
+    words_now: 13759,
+    projected: 13759,
+    groups: {},
+    counts: { applied: { total: 201, unreviewed: 0, kept: 143, reverted: 55, hidden: 3 }, proposed: { total: 12, undecided: 9, accepted: 3, rejected: 0 } },
+    stale: [],
+    pending: 0,
+    threads: 0,
+    ...over,
+  }) as unknown as State;
+
+describe('loopbackDaemonUrl', () => {
+  test.each([
+    ['ws://127.0.0.1:8737', 'ws://127.0.0.1:8737'],
+    ['ws://localhost:8737', 'ws://localhost:8737'],
+  ])('accepts %s', (given, want) => expect(loopbackDaemonUrl(given)).toBe(want));
+
+  test.each([
+    ['ws://evil.example.com:8737'],
+    ['wss://10.0.0.5:8737'],
+    ['http://127.0.0.1:8737'],
+    ['ws://user:pw@127.0.0.1:8737'],
+    ['not a url'],
+    [null],
+  ])('refuses %s, so a crafted link cannot redirect the chat', (given) =>
+    expect(loopbackDaemonUrl(given as string | null)).toBeUndefined(),
+  );
+});
+
+describe('plainName', () => {
+  test('flattens control characters and bounds the length', () => {
+    expect(plainName('a\n\tb   c')).toBe('a b c');
+    expect(plainName('x'.repeat(200), 10)).toHaveLength(10);
+  });
+});
+
+describe('threadRows', () => {
+  const withThreads = state({
+    groups: {
+      P01: { kind: 'proposed', threads: [{ id: 'op-9', by: 'user', at: null, text: 'keep the hedge', resolved: false, replies: [{ by: 'agent', at: null, text: 'done' }] }] },
+      P02: { kind: 'proposed', threads: [{ id: 'op-1', by: 'user', at: null, text: 'settled', resolved: true, replies: [] }] },
+    } as unknown as State['groups'],
+  });
+
+  test('puts what is still waiting on the agent first', () => {
+    const rows = threadRows(withThreads, { P01: 'shorten §5' }, {});
+    expect(rows.map((r) => r.id)).toEqual(['op-9', 'op-1']);
+    expect(rows[0].group).toBe('P01');
+    expect(rows[0].title).toBe('shorten §5');
+    expect(rows[0].replies).toEqual([{ by: 'agent', text: 'done' }]);
+  });
+
+  test('is empty rather than throwing before the state has loaded', () => {
+    expect(threadRows(null, {}, {})).toEqual([]);
+  });
+});
+
+describe('snapshot and context', () => {
+  test('says how far over budget the paper is', () => {
+    const s = snapshot('/r', state(), 'A007');
+    expect(s.over_by).toBe(559);
+    expect(formatContext(s)).toContain('559 over');
+    expect(formatContext(s)).toContain('A007');
+  });
+
+  test('says under when the paper is inside the budget', () => {
+    expect(formatContext(snapshot('/r', state({ words_now: 13000 }), null))).toContain('200 under');
+  });
+
+  test('survives a state that has not loaded', () => {
+    const s = snapshot('/r', null, null);
+    expect(s.over_by).toBeNull();
+    expect(s.counts).toEqual(EMPTY_COUNTS);
+    expect(formatContext(s)).toContain('unknown');
+  });
+});
+
+describe('instructions', () => {
+  const text = instructionsFor('/some/review');
+
+  test('names the review folder in every command', () => {
+    expect(text).toContain('/some/review');
+    expect(text).toContain('trim.py -d');
+  });
+
+  test('spells out reject-and-re-propose for accepted proposals', () => {
+    // The owner chose this over amending in place: the paper must go back to
+    // what it said before new wording arrives.
+    expect(text).toMatch(/REJECT IT FIRST/);
+    expect(text).toContain('Never rewrite accepted text in place.');
+  });
+
+  test('tells the agent git is the authority before it reports', () => {
+    expect(text).toContain('reconcile --base');
+  });
+
+  test('forbids writing the paper directly', () => {
+    expect(text).toContain('trim.py apply is the only thing that writes the paper');
+  });
+});

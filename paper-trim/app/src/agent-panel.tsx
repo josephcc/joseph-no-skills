@@ -1,0 +1,143 @@
+// [C] The review as a WebMCP page, and the chat panel that is the author's own
+// local Claude Code.
+//
+// One connection to the webmcp-bridge daemon per tab (`connect()`), three tools
+// on `document.modelContext` that read and steer the page through refs, and
+// `<AgentChat>` in a fixed panel. This is what makes [B] answerable without
+// leaving the page: the author comments on a proposal, and the agent in this
+// panel reads the thread, revises, and replies.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { connect, type ConnectorStatus, type PageConnection } from 'webmcp-connector';
+import { AgentChat } from 'webmcp-connector/react';
+
+import { formatContext, instructionsFor, loopbackDaemonUrl, plainName, snapshot, summaryFor, threadRows, type ThreadRow } from './agent';
+import type { State } from './types';
+
+export interface AgentActions {
+  /** Select a decision in the page, so the author sees what is being discussed. */
+  openGroup: (gid: string) => void;
+  /** Group titles and kinds, for the thread list. */
+  titles: () => { titles: Record<string, string>; kinds: Record<string, string> };
+}
+
+const NO_INPUT = { type: 'object', properties: {}, additionalProperties: false };
+
+/**
+ * Connects the tab to the daemon once per review folder and registers the page
+ * tools. The latest state and actions are read through refs at call time, so a
+ * tool always sees what is on screen now, not what was there when it was
+ * registered.
+ */
+export function useAgentPage(
+  dir: string | null,
+  latest: () => { state: State | null; selected: string | null },
+  actions: AgentActions,
+): { page: PageConnection; status: ConnectorStatus } | null {
+  const latestRef = useRef(latest);
+  latestRef.current = latest;
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const [status, setStatus] = useState<ConnectorStatus | null>(null);
+  const [page, setPage] = useState<PageConnection | null>(null);
+  const pageRef = useRef<PageConnection | null>(null);
+
+  useEffect(() => {
+    if (!dir) return;
+    const snap = () => {
+      const { state, selected } = latestRef.current();
+      return snapshot(dir, state, selected);
+    };
+    // `?daemon=ws://127.0.0.1:8731` pins a daemon (a private one while
+    // developing); otherwise the connector sweeps the usual ports. Loopback
+    // only — a crafted link must not hand the review and chat to a remote socket.
+    const pinned = loopbackDaemonUrl(new URLSearchParams(window.location.search).get('daemon'));
+    const p = connect({
+      ...(pinned ? { daemonUrl: pinned } : {}),
+      title: `Paper trim · ${plainName(dir.split('/').filter(Boolean).slice(-2).join('/'), 60)}`,
+      instructions: instructionsFor(dir),
+      instructionsSummary: summaryFor(dir),
+      context: () => formatContext(snap()),
+      onStatus: setStatus,
+    });
+    pageRef.current = p;
+    setPage(p);
+    const ac = new AbortController();
+    const mc = p.modelContext;
+
+    void mc.registerTool(
+      {
+        name: 'get_state',
+        description:
+          'What the author is looking at in the paper-trim review: the review folder, the word count against the budget and how far over it is, the counts of cuts and proposals, how many comment threads are waiting, and which decision is selected. Same text as the snapshot attached to each prompt, as JSON.',
+        inputSchema: NO_INPUT,
+        annotations: { readOnlyHint: true },
+        execute: () => snap(),
+      },
+      { signal: ac.signal },
+    );
+
+    void mc.registerTool(
+      {
+        name: 'list_threads',
+        description:
+          "The author's comments on proposals, open ones first: thread id, the group it is about, its title, what they said, and any replies. These are what you have to answer — revise the proposal, then `trim.py reply <thread-id> --resolve`.",
+        inputSchema: NO_INPUT,
+        annotations: { readOnlyHint: true },
+        execute: (): { threads: ThreadRow[] } => {
+          const { state } = latestRef.current();
+          const { titles, kinds } = actionsRef.current.titles();
+          return { threads: threadRows(state, titles, kinds) };
+        },
+      },
+      { signal: ac.signal },
+    );
+
+    void mc.registerTool(
+      {
+        name: 'open_group',
+        description:
+          'Show the author one decision in the paper — a cut or a proposal — by its group id, scrolled to where it sits. Use it when you are talking about a specific change. Returns the resulting state.',
+        inputSchema: { type: 'object', properties: { group: { type: 'string' } }, required: ['group'], additionalProperties: false },
+        annotations: { readOnlyHint: false },
+        execute: (input: unknown) => {
+          // The schema is advisory for a caller that bypasses it (an older
+          // daemon, webmcp_call_tool), so validate the id here too.
+          const gid = String((input as { group?: unknown })?.group ?? '');
+          if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(gid)) actionsRef.current.openGroup(gid);
+          return snap();
+        },
+      },
+      { signal: ac.signal },
+    );
+
+    return () => {
+      ac.abort();
+      p.disconnect();
+      pageRef.current = null;
+      setPage(null);
+      setStatus(null);
+    };
+  }, [dir]);
+
+  return useMemo(() => (page && status ? { page, status } : null), [page, status]);
+}
+
+/** The chat itself, in a panel the author can close. */
+export function AgentPanel({ bridge, onClose }: { bridge: { page: PageConnection; status: ConnectorStatus }; onClose: () => void }) {
+  const renderHeader = useCallback(
+    () => (
+      <div className="agent-head">
+        <span className="agent-title">Local Claude</span>
+        <button className="btn ghost" onClick={onClose} title="Hide the agent panel">
+          Close
+        </button>
+      </div>
+    ),
+    [onClose],
+  );
+  return (
+    <aside className="agent-panel">
+      <AgentChat page={bridge.page} renderHeader={renderHeader} />
+    </aside>
+  );
+}

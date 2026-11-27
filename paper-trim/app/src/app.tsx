@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyAll, decide, amend, comment, getDoc, getState, onChange, reviewDir } from './api';
+import { AgentPanel, useAgentPage } from './agent-panel';
 import { Inspector } from './inspector';
 import { buildBlocks, nextUndecided, orderGroups, sections, type View } from './model';
 import { Paper, type PaperCtx } from './paper';
@@ -300,6 +301,27 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [rows, order, selected, groups, pick, goNext, onDecide, undo]);
 
+  // [C] the embedded agent. It reads what is on screen through refs, so the
+  // tools always see the current state rather than the one at registration.
+  const [agentOpen, setAgentOpen] = useState(false);
+  const latestForAgent = useCallback(() => ({ state: st, selected }), [st, selected]);
+  const agentActions = useMemo(
+    () => ({
+      openGroup: (gid: string) => pick(gid, true),
+      titles: () => {
+        const titles: Record<string, string> = {};
+        const kinds: Record<string, string> = {};
+        for (const g of doc?.groups ?? []) {
+          titles[g.id] = g.title ?? '';
+          kinds[g.id] = g.kind;
+        }
+        return { titles, kinds };
+      },
+    }),
+    [doc, pick],
+  );
+  const bridge = useAgentPage(reviewDir || null, latestForAgent, agentActions);
+
   const ctx: PaperCtx | null = useMemo(
     () => (doc ? { doc, groups, view, selected, onPick: onPickEdit } : null),
     [doc, groups, view, selected, onPickEdit],
@@ -349,6 +371,14 @@ export function App() {
           <button className="btn ghost" onClick={() => void keepAll()} disabled={busy || !unreviewed.length}>
             Keep all {unreviewed.length} unreviewed
           </button>
+          <button
+            className={`btn ghost ${agentOpen ? 'on' : ''}`}
+            onClick={() => setAgentOpen((v) => !v)}
+            title={bridge ? 'Ask your local Claude about this review' : 'Start the webmcp-bridge daemon to use the agent'}
+            aria-pressed={agentOpen}
+          >
+            Agent{st.threads ? ` (${st.threads})` : ''}
+          </button>
           <button className="btn primary" onClick={() => void onApply()} disabled={busy || !st.pending}>
             {busy ? 'Working…' : st.pending ? `Write ${st.pending} to paper` : 'Paper is up to date'}
           </button>
@@ -387,6 +417,23 @@ export function App() {
           onNext={goNext}
         />
       </main>
+      {agentOpen &&
+        (bridge ? (
+          <AgentPanel bridge={bridge} onClose={() => setAgentOpen(false)} />
+        ) : (
+          <aside className="agent-panel agent-offline">
+            <div className="agent-head">
+              <span className="agent-title">Local Claude</span>
+              <button className="btn ghost" onClick={() => setAgentOpen(false)}>
+                Close
+              </button>
+            </div>
+            <p>
+              The webmcp-bridge daemon is not answering, so there is nothing to talk to yet. Start it, then reopen this
+              panel — the page reconnects on its own.
+            </p>
+          </aside>
+        ))}
       {msg && (
         <div className={`toast ${msg.kind}`} role="status" onClick={() => setMsg(null)}>
           {msg.text}

@@ -1,0 +1,144 @@
+// What the embedded agent sees of the trim review, as pure functions: the state
+// snapshot that rides with every prompt (and that `get_state` returns), and the
+// system-prompt addition for a thread started in the browser. Nothing here
+// touches React or the daemon, so it is testable and the same text reaches
+// terminal Claude through the plugin hook.
+import type { State, Thread } from './types';
+
+export const TRIM = 'python3 ~/.claude/skills/paper-trim/scripts/trim.py -d';
+export const PAGE_TOOLS = ['get_state', 'list_threads', 'open_group'] as const;
+
+/**
+ * A `?daemon=` pin is honoured only for a loopback WebSocket: a crafted link
+ * must not point the page's state and chat at a remote socket.
+ */
+export function loopbackDaemonUrl(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const u = new URL(value);
+    const host = u.hostname.replace(/^\[|\]$/g, '');
+    if (
+      (u.protocol === 'ws:' || u.protocol === 'wss:') &&
+      (host === '127.0.0.1' || host === 'localhost' || host === '::1') &&
+      !u.username &&
+      !u.password
+    )
+      return `${u.protocol}//${u.host}`;
+  } catch {
+    /* not a URL */
+  }
+  return undefined;
+}
+
+/** One line of plain text: no control characters, bounded. */
+export function plainName(value: unknown, max = 120): string {
+  const s = String(value ?? '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+export interface ThreadRow {
+  id: string;
+  group: string;
+  kind: string;
+  title: string;
+  by: string;
+  text: string;
+  resolved: boolean;
+  replies: { by: string; text: string }[];
+}
+
+/** The open comment threads, flattened for the agent: what it has to answer. */
+export function threadRows(state: State | null, titles: Record<string, string>, kinds: Record<string, string>): ThreadRow[] {
+  if (!state) return [];
+  const rows: ThreadRow[] = [];
+  for (const [gid, g] of Object.entries(state.groups)) {
+    for (const t of (g as { threads?: Thread[] }).threads ?? []) {
+      rows.push({
+        id: t.id,
+        group: gid,
+        kind: kinds[gid] ?? g.kind,
+        title: titles[gid] ?? '',
+        by: t.by,
+        text: t.text,
+        resolved: t.resolved,
+        replies: t.replies.map((r) => ({ by: r.by, text: r.text })),
+      });
+    }
+  }
+  // Open ones first, so the thing waiting on the agent reads first.
+  return rows.sort((a, b) => Number(a.resolved) - Number(b.resolved) || a.id.localeCompare(b.id));
+}
+
+export interface ReviewSnapshot {
+  review: string;
+  title: string;
+  budget: number | null;
+  words_now: number | null;
+  projected: number | null;
+  over_by: number | null;
+  counts: State['counts'];
+  open_threads: number;
+  selected: string | null;
+  page_tools: readonly string[];
+}
+
+export function snapshot(dir: string, state: State | null, selected: string | null): ReviewSnapshot {
+  const words = state?.words_now ?? null;
+  const budget = state?.budget ?? null;
+  return {
+    review: dir,
+    title: plainName(state?.title ?? '', 80),
+    budget,
+    words_now: words,
+    projected: state?.projected ?? null,
+    over_by: words != null && budget != null ? words - budget : null,
+    counts: state?.counts ?? { applied: { total: 0, unreviewed: 0, kept: 0, reverted: 0, hidden: 0 }, proposed: { total: 0, undecided: 0, accepted: 0, rejected: 0 } },
+    open_threads: threadRows(state, {}, {}).filter((t) => !t.resolved).length,
+    selected,
+    page_tools: PAGE_TOOLS,
+  };
+}
+
+/** The one-paragraph state that rides along with every prompt. */
+export function formatContext(s: ReviewSnapshot): string {
+  const over = s.over_by == null ? 'unknown' : s.over_by > 0 ? `${s.over_by} over` : `${-s.over_by} under`;
+  return [
+    `Review ${s.review}${s.title ? ` (${s.title})` : ''}.`,
+    `${s.words_now ?? '?'} words against a budget of ${s.budget ?? '?'} — ${over}.`,
+    `Cuts: ${s.counts.applied.total} (${s.counts.applied.unreviewed} unreviewed, ${s.counts.applied.kept} kept, ${s.counts.applied.reverted} reverted).`,
+    `Proposals: ${s.counts.proposed.total} (${s.counts.proposed.undecided} undecided, ${s.counts.proposed.accepted} accepted, ${s.counts.proposed.rejected} rejected).`,
+    `${s.open_threads} open comment thread(s) waiting on you.`,
+    s.selected ? `The author is looking at ${s.selected}.` : 'Nothing is selected.',
+  ].join(' ');
+}
+
+export function summaryFor(dir: string): string {
+  return `Trimming a paper to a word budget; review folder ${dir}.`;
+}
+
+/**
+ * Appended to Claude Code's own system prompt for a thread started in the
+ * browser. It has to say the revise protocol out loud: a proposal already
+ * written into the paper is rejected first, so the paper goes back to what it
+ * said before the new wording arrives as its own decision.
+ */
+export function instructionsFor(dir: string): string {
+  const t = `${TRIM} ${dir}`;
+  return [
+    'You are helping the author trim a LaTeX paper to a word budget, inside the page they are reading it in.',
+    'First, unless this thread already loaded it, load the `paper-trim` skill with the Skill tool and follow it.',
+    `Every data command is \`${t} <command>\`; write it out in full each time.`,
+    'The author decides what goes. You cut and propose; they keep, revert, accept, reject, or replace your wording with their own.',
+    '',
+    'When they leave a comment on a proposal, that is a thread waiting on you:',
+    `1. \`${t} threads\` — read what they asked for.`,
+    `2. Revise. If the proposal is still undecided, \`${t} propose --json <file>\` a replacement after rejecting the old one. If it was already accepted and written into the paper, REJECT IT FIRST (\`${t} decide <gid> reject\` then \`${t} apply\`) so the paper goes back to what it said, and only then propose the new wording. Never rewrite accepted text in place.`,
+    `3. \`${t} reply <thread-id> --text "..." --resolve\` — tell them what you did, naming the new proposal id.`,
+    '',
+    `Before you report what a pass changed, run \`${t} reconcile --base <rev>\`: the review's records are derived, and git is what actually changed.`,
+    'Never write a .tex file yourself. trim.py apply is the only thing that writes the paper.',
+  ].join('\n');
+}
