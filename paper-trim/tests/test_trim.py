@@ -843,36 +843,69 @@ def test_an_amendment_alone_counts_as_work_waiting_to_be_written(paper: Path, re
     assert st["groups"][eid]["pending"] is True
 
 
-def test_amending_an_edit_hidden_inside_a_proposal_is_refused(paper: Path, review: Path):
+def test_amending_an_edit_hidden_inside_a_proposal_is_refused_when_queued(paper: Path, review: Path):
     # A hidden edit comes back only when its host's text still matches
-    # cur_text(x) at rel. Rewriting `new` while it is hidden means the restore
-    # looks for text the host's side never had, so the edit would be stranded
-    # with inside/start=None for good.
+    # cur_text(x) at rel, so rewriting `new` while it is hidden would strand
+    # it. Refused at queue time, so the operation never reaches the inbox.
     edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
     eid = next(iter(load_edits(review)))
     live = "One of the central aims of a survey is to organize the work that came before it."
     gid = a_proposal(review, old=live, new="A survey organizes prior work.")
     decide(review, gid, "accept")
     apply(review)
-    assert load_edits(review)[eid].get("inside") == gid   # hidden by the proposal
+    assert load_edits(review)[eid].get("inside") == gid
 
-    amend(review, eid, "to arrange")
-    with pytest.raises(trim.ApplyError, match="hidden"):
-        trim.apply(trim.Review(review), words=False)
+    assert amend(review, eid, "to arrange") != 0
+    assert not [o for o in trim.Review(review).inbox() if o.get("op") == "amend"]
 
 
-def test_a_hidden_edit_still_restores_after_a_refused_amendment(paper: Path, review: Path):
-    original = (paper / "intro.tex").read_text()
+def test_an_amendment_on_a_hidden_edit_never_blocks_the_way_back(paper: Path, review: Path):
+    # The first fix raised inside apply, which deadlocked the author: the
+    # rejection that would unhide the edit could not be applied either. An
+    # amendment that slips in anyway (another tab, a direct API call) must
+    # WAIT, not refuse.
     edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
     eid = next(iter(load_edits(review)))
     live = "One of the central aims of a survey is to organize the work that came before it."
     gid = a_proposal(review, old=live, new="A survey organizes prior work.")
     decide(review, gid, "accept")
     apply(review)
-    # Reject the proposal; the hidden cut must come back intact and revert cleanly.
+
+    # Queue it the way a racing tab would, bypassing the queue-time check.
+    rv = trim.Review(review)
+    inbox = rv.inbox()
+    inbox.append({"id": "op-9999", "at": trim.now(), "by": "user", "op": "amend",
+                  "target": eid, "args": {"text": "to arrange"}, "note": None, "status": "pending"})
+    trim.write_jsonl(rv.inbox_path, inbox)
+
+    # The documented way back must still work.
     decide(review, gid, "reject")
     apply(review)
-    assert load_edits(review)[eid].get("inside") in (None, "")
-    decide(review, eid, "revert")
+    e = load_edits(review)[eid]
+    assert e.get("inside") in (None, "")           # the edit came back
+    assert e["new"] == "to arrange"                # and the amendment landed with it
+    assert "to arrange" in (paper / "intro.tex").read_text()
+
+
+def test_a_deferred_amendment_leaves_edits_untouched_until_it_can_run(paper: Path, review: Path):
+    # Codex was right that the old test never queued one. While the edit is
+    # hidden, apply must change nothing about it and must keep the operation
+    # pending rather than consuming it.
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    live = "One of the central aims of a survey is to organize the work that came before it."
+    gid = a_proposal(review, old=live, new="A survey organizes prior work.")
+    decide(review, gid, "accept")
     apply(review)
-    assert (paper / "intro.tex").read_text() == original
+
+    rv = trim.Review(review)
+    inbox = rv.inbox()
+    inbox.append({"id": "op-9999", "at": trim.now(), "by": "user", "op": "amend",
+                  "target": eid, "args": {"text": "to arrange"}, "note": None, "status": "pending"})
+    trim.write_jsonl(rv.inbox_path, inbox)
+
+    before = load_edits(review)[eid]["new"]
+    apply(review)                                   # must not raise
+    assert load_edits(review)[eid]["new"] == before  # nothing rewritten while hidden
+    op = next(o for o in trim.Review(review).inbox() if o["id"] == "op-9999")
+    assert op["status"] == "pending"                 # still owed, not swallowed

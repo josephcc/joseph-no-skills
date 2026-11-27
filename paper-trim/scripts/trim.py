@@ -668,35 +668,40 @@ def _apply(rv: Review, dry_run: bool, words: bool) -> dict:
     # already in `texts` when the two are compared and apply writes nothing.
     before = dict(texts)
     amends = _amendments(ops)
+    by_id = {e["id"]: e for e in edits}
+    deferred: set[str] = set()
+
+    def _do_amend(eid: str) -> bool:
+        """Put the author's wording on an edit's new side. False = not yet."""
+        ed = by_id[eid]
+        # Hidden inside an accepted proposal: its text is not in the paper, so
+        # the restore would hunt for text the host never held. WAIT rather than
+        # refuse — raising here deadlocked the author, because the rejection
+        # that would unhide it could not be applied either (Codex follow-up).
+        if ed.get("inside"):
+            return False
+        if ed.get("new_was") is None:
+            ed["new_was"] = ed["new"]          # what the agent wrote, kept for the audit
+        ed["new"] = amends[eid]
+        ed["_dirty"] = True                     # the word delta is no longer what it was
+        if ed["side"] == "new" and ed.get("start") is not None:
+            # Live in the paper: splice the author's text in, which also shifts
+            # every neighbouring offset and refreshes this edit's own span.
+            _transition(edits, texts, ed, "new")
+        # On the old side there is nothing in the file to change; keeping the
+        # cut later writes the author's wording instead of the agent's.
+        return True
+
     if amends:
-        by_id = {e["id"]: e for e in edits}
         unknown = sorted(set(amends) - set(by_id))
         if unknown:
             raise ApplyError("amendments for edits that are not here: " + ", ".join(unknown))
         blocked = sorted(i for i in amends if i in stale)
         if blocked:
             raise ApplyError("these edits no longer match the paper, so they cannot be amended: " + ", ".join(blocked))
-        # A hidden edit comes back only when its host's text still matches
-        # cur_text(x) at rel. Rewriting `new` while it is hidden would make the
-        # restore hunt for text the host's side never held, stranding the edit
-        # with inside/start=None for good (Codex audit, 2026-11-27).
-        buried = sorted(i for i in amends if by_id[i].get("inside"))
-        if buried:
-            raise ApplyError(
-                "these edits are hidden inside an accepted proposal, so they cannot be amended "
-                "until it is rejected: " + ", ".join(buried))
-        for eid, text in amends.items():
-            ed = by_id[eid]
-            if ed.get("new_was") is None:
-                ed["new_was"] = ed["new"]          # what the agent wrote, kept for the audit
-            ed["new"] = text
-            ed["_dirty"] = True                     # the word delta is no longer what it was
-            if ed["side"] == "new" and ed.get("start") is not None:
-                # Live in the paper: splice the author's text in, which also shifts
-                # every neighbouring offset and refreshes this edit's own span.
-                _transition(edits, texts, ed, "new")
-            # On the old side there is nothing in the file to change; keeping the
-            # cut later writes the author's wording instead of the agent's.
+        for eid in sorted(amends):
+            if not _do_amend(eid):
+                deferred.add(eid)
 
     want = {g["id"]: desired_side(g["kind"], (dec.get(g["id"]) or {}).get("choice")) for g in groups}
     todo = [e for e in edits if e["side"] != want.get(e["group"], e["side"]) and not e.get("inside")]
@@ -729,6 +734,12 @@ def _apply(rv: Review, dry_run: bool, words: bool) -> dict:
                 report[key].append(e["group"])
         if not moved:
             break
+    # A rejection in this same run may have brought a hidden edit back, so an
+    # amendment that was waiting on it lands now rather than next time.
+    for eid in sorted(deferred):
+        if _do_amend(eid):
+            deferred.discard(eid)
+
     for e in edits:
         if e.get("start") is not None:
             t = texts[e["file"]]
@@ -746,8 +757,12 @@ def _apply(rv: Review, dry_run: bool, words: bool) -> dict:
     stamp = now()
     with locked(rv.dir, INBOX_LOCK):
         inbox = rv.inbox()
+        # An amendment still waiting on its host stays pending, so it is not
+        # consumed without ever having been carried out.
+        waiting = {op.get("id") for op in ops
+                   if op.get("op") == "amend" and str(op.get("target")) in deferred}
         for op in inbox:
-            if op.get("id") in read_ids and op.get("status") == "pending":
+            if op.get("id") in read_ids and op.get("id") not in waiting and op.get("status") == "pending":
                 op["status"] = "applied"
                 op["applied_at"] = stamp
         write_jsonl(rv.inbox_path, inbox)
@@ -1920,8 +1935,15 @@ def cmd_amend(args) -> int:
     overwrite it: the agent's original is the one worth keeping.
     """
     rv = Review(args.dir)
-    if args.edit not in {e["id"] for e in rv.edits()}:
+    ed = next((e for e in rv.edits() if e["id"] == args.edit), None)
+    if ed is None:
         print(f"no such edit: {args.edit}", file=sys.stderr)
+        return 1
+    # A hidden edit's text is not in the paper. Refuse here so the operation
+    # never enters the inbox, where it would sit in apply's way.
+    if ed.get("inside"):
+        print(f"{args.edit} is hidden inside accepted proposal {ed['inside']}; "
+              "reject that proposal first, then amend it", file=sys.stderr)
         return 1
     with locked(rv.dir, INBOX_LOCK):
         inbox = rv.inbox()
