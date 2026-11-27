@@ -744,3 +744,83 @@ def test_amending_twice_keeps_the_agents_original_not_the_first_amendment(paper:
     apply(review)
     e = load_edits(review)[eid]
     assert e["new"] == "to order" and e["new_was"] == "to organize"
+
+
+# ---------------------------------------------------------------------------------------------
+# [B] comments on a proposal, for the agent to revise it
+# ---------------------------------------------------------------------------------------------
+def a_proposal(review: Path, old: str = "Authors describe", new: str = "Writers describe") -> str:
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "tighten", "why": "wordy",
+                                  "edits": [{"file": "intro.tex", "old": old, "new": new}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    return next(e["group"] for e in load_edits(review).values() if e["kind"] == "proposed")
+
+
+def threads(review: Path) -> list[dict]:
+    rv = trim.Review(review)
+    return [o for o in rv.inbox() if o.get("op") == "comment"]
+
+
+def test_a_comment_opens_a_thread_on_the_proposal(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    gid = a_proposal(review)
+    assert trim.main(["-d", str(review), "comment", gid, "--text", "too blunt, keep the hedge"]) == 0
+    t = threads(review)
+    assert len(t) == 1 and t[0]["target"] == gid
+    assert t[0]["args"]["text"] == "too blunt, keep the hedge"
+    assert t[0]["status"] == "pending"
+
+
+def test_apply_does_not_swallow_an_open_thread(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    gid = a_proposal(review)
+    trim.main(["-d", str(review), "comment", gid, "--text", "needs work"])
+    apply(review)
+    # A comment is not a decision: apply must leave it open for the agent.
+    assert threads(review)[0]["status"] == "pending"
+
+
+def test_threads_lists_what_the_agent_has_to_answer(paper: Path, review: Path, capsys):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    gid = a_proposal(review)
+    trim.main(["-d", str(review), "comment", gid, "--text", "keep the hedge"])
+    capsys.readouterr()
+    assert trim.main(["-d", str(review), "threads"]) == 0
+    out = capsys.readouterr().out
+    assert gid in out and "keep the hedge" in out
+
+
+def test_a_reply_can_resolve_the_thread(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    gid = a_proposal(review)
+    trim.main(["-d", str(review), "comment", gid, "--text", "keep the hedge"])
+    tid = threads(review)[0]["id"]
+    assert trim.main(["-d", str(review), "reply", tid, "--text", "re-proposed as P02", "--resolve"]) == 0
+    assert threads(review)[0]["status"] == "resolved"
+    rv = trim.Review(review)
+    replies = [o for o in rv.inbox() if o.get("op") == "reply"]
+    assert len(replies) == 1 and replies[0]["target"] == tid
+
+
+def test_an_unresolved_reply_leaves_the_thread_open(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    gid = a_proposal(review)
+    trim.main(["-d", str(review), "comment", gid, "--text", "why?"])
+    tid = threads(review)[0]["id"]
+    trim.main(["-d", str(review), "reply", tid, "--text", "because X"])
+    assert threads(review)[0]["status"] == "pending"
+
+
+def test_comment_refuses_a_group_that_is_not_there(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    assert trim.main(["-d", str(review), "comment", "NOPE", "--text", "x"]) != 0
+
+
+def test_status_counts_open_threads(paper: Path, review: Path, capsys):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    gid = a_proposal(review)
+    trim.main(["-d", str(review), "comment", gid, "--text", "keep the hedge"])
+    capsys.readouterr()
+    trim.main(["-d", str(review), "status"])
+    assert "1 open thread" in capsys.readouterr().out

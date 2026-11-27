@@ -127,6 +127,9 @@ export interface EditInfo {
   new_was: string | null;
 }
 
+export interface Reply { by: string; at: string | null; text: string }
+export interface Thread { id: string; by: string; at: string | null; text: string; resolved: boolean; replies: Reply[] }
+
 export interface GroupInfo {
   id: string;
   kind: Kind;
@@ -157,6 +160,8 @@ export interface GroupState {
   stale: boolean;
   note: string | null;
   pending: boolean;
+  /** [B] comment threads hanging off this decision. */
+  threads: Thread[];
 }
 
 export interface State {

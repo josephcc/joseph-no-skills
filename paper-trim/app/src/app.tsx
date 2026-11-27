@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { applyAll, decide, amend, getDoc, getState, onChange, reviewDir } from './api';
+import { applyAll, decide, amend, comment, getDoc, getState, onChange, reviewDir } from './api';
 import { Inspector } from './inspector';
 import { buildBlocks, nextUndecided, orderGroups, sections, type View } from './model';
 import { Paper, type PaperCtx } from './paper';
@@ -169,6 +169,20 @@ export function App() {
     async (edit: string, text: string) => {
       try {
         await inOrder(() => amend(edit, text));
+        await loadState();
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [loadState, fail, inOrder],
+  );
+
+  // [B] a comment is a question for the agent, not a decision, so it does not
+  // join the decision queue's optimistic state — just send it and reload.
+  const onComment = useCallback(
+    async (gid: string, text: string) => {
+      try {
+        await inOrder(() => comment(gid, text));
         await loadState();
       } catch (e) {
         fail(e);
@@ -369,6 +383,7 @@ export function App() {
           busy={busy}
           onDecide={(gid, choice) => void onDecide(gid, choice)}
           onAmend={(edit, text) => void onAmend(edit, text)}
+          onComment={(gid, text) => void onComment(gid, text)}
           onNext={goNext}
         />
       </main>

@@ -844,3 +844,21 @@ kbd {
 .amend-box:focus { outline: 2px solid #3b82f6; outline-offset: -1px; border-color: #3b82f6; }
 .amend-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .amend-note { margin: 6px 0 0; font-size: 11px; color: #5b6b73; }
+
+/* [B] comment threads on a proposal */
+.threads { margin: 10px 0 14px; padding: 10px; background: #f6f8f9; border: 1px solid #e2e8ea; border-radius: 8px; }
+.threads-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.chip.wait { background: #fde68a; color: #713f12; }
+.thread { margin: 6px 0; padding-left: 8px; border-left: 2px solid #cbd5d9; }
+.thread.resolved { opacity: 0.6; }
+.thread-text, .thread-reply { margin: 2px 0; font-size: 12px; line-height: 1.5; color: #22303a; }
+.thread-reply { padding-left: 12px; color: #4a5b66; }
+.thread .who { font-weight: 600; margin-right: 4px; }
+.thread .done { color: #15803d; font-weight: 600; }
+.thread-box {
+  width: 100%; box-sizing: border-box; margin-top: 8px; padding: 6px 8px;
+  font: 12px/1.5 inherit; color: #11181c; background: #fff;
+  border: 1px solid #c7d0d6; border-radius: 6px; resize: vertical;
+}
+.thread-box:focus { outline: 2px solid #3b82f6; outline-offset: -1px; border-color: #3b82f6; }
+.threads .btn { margin-top: 6px; }

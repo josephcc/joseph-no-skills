@@ -287,6 +287,25 @@ async function runServer() {
       .catch(fail(res));
   });
 
+  // [B] a comment on a proposal: a question for the agent, not a decision.
+  // It changes no text, so apply leaves it open until a reply resolves it.
+  app.post('/api/comment', (req, res) => {
+    const dir = need(req, res, 'body');
+    if (!dir) return;
+    const group = String(req.body?.group ?? '');
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(group))
+      return res.status(400).json({ error: 'group must be a group id' });
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text) return res.status(400).json({ error: 'a comment needs text' });
+    if (text.length > 4000) return res.status(400).json({ error: 'comment is too long' });
+    runTrim(dir, ['comment', '--text', text, '--', group], { json: false })
+      .then(() => {
+        stateCache.delete(dir);
+        res.json({ ok: true });
+      })
+      .catch(fail(res));
+  });
+
   app.post('/api/apply', (req, res) => {
     const dir = need(req, res, 'body');
     if (!dir) return;

@@ -4,7 +4,7 @@ import { openInEditor } from './api';
 import { choicesFor } from './model';
 import { InlineTok } from './paper';
 import { chip } from './sidebar';
-import type { Doc, EditInfo, GroupState, Tok } from './types';
+import type { Doc, EditInfo, GroupState, Thread, Tok } from './types';
 import { atoms, wordDiff } from './worddiff';
 
 function Runs({ runs }: { runs: Tok[] }) {
@@ -99,6 +99,62 @@ function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edi
   );
 }
 
+/**
+ * [B] The conversation about a proposal. The author says what is wrong with
+ * it; the agent answers and, when it has re-proposed, resolves the thread.
+ *
+ * Revising a proposal that is already written into the paper is a
+ * reject-and-re-propose (owner's call, 2026-11-26): the paper goes back to
+ * what it said before, then the new wording arrives as its own decision. So a
+ * thread never silently changes text under the author.
+ */
+function Threads({ threads, gid, busy, onComment }: {
+  threads: Thread[];
+  gid: string;
+  busy: boolean;
+  onComment: (gid: string, text: string) => void;
+}) {
+  const [text, setText] = useState('');
+  useEffect(() => setText(''), [gid]);
+  const open = threads.filter((t) => !t.resolved).length;
+  return (
+    <div className="threads">
+      <div className="threads-head">
+        <span className="lbl">Comments</span>
+        {open > 0 && <span className="chip wait">{open} waiting on the agent</span>}
+      </div>
+      {threads.map((t) => (
+        <div key={t.id} className={`thread ${t.resolved ? 'resolved' : ''}`}>
+          <p className="thread-text">
+            <span className="who">{t.by}</span> {t.text}
+            {t.resolved && <span className="done"> · resolved</span>}
+          </p>
+          {t.replies.map((r, i) => (
+            <p key={i} className="thread-reply">
+              <span className="who">{r.by}</span> {r.text}
+            </p>
+          ))}
+        </div>
+      ))}
+      <textarea
+        className="thread-box"
+        value={text}
+        rows={2}
+        placeholder="What should the agent change about this proposal?"
+        onChange={(e) => setText(e.target.value)}
+        aria-label="Comment on this proposal"
+      />
+      <button
+        className="btn yes"
+        disabled={busy || !text.trim()}
+        onClick={() => { onComment(gid, text.trim()); setText(''); }}
+      >
+        Ask for a revision
+      </button>
+    </div>
+  );
+}
+
 function EditBox({ e, multi, busy, onAmend }: { e: EditInfo; multi: boolean; busy: boolean; onAmend: (edit: string, text: string) => void }) {
   const insert = e.kind === 'proposed' && !e.old_runs.length;
   return (
@@ -141,9 +197,10 @@ export function Inspector(props: {
   busy: boolean;
   onDecide: (gid: string, choice: string) => void;
   onAmend: (edit: string, text: string) => void;
+  onComment: (gid: string, text: string) => void;
   onNext: () => void;
 }) {
-  const { doc, gid, g, section, busy, onDecide, onAmend, onNext } = props;
+  const { doc, gid, g, section, busy, onDecide, onAmend, onComment, onNext } = props;
   if (!gid || !g) {
     return (
       <aside className="inspector empty">
@@ -199,6 +256,9 @@ export function Inspector(props: {
       </div>
       {g.moot && <p className="note">This cut sits inside proposal {g.moot}, which removes the text around it, so its own decision does not matter while that proposal stands.</p>}
       {g.pending && <p className="note">Decided but not yet written into the paper. Use “Write to paper” at the top.</p>}
+      {g.kind === 'proposed' && (
+        <Threads threads={g.threads ?? []} gid={gid} busy={busy} onComment={onComment} />
+      )}
       {eds.map((e) => (
         <EditBox key={e.id} e={e} multi={eds.length > 1} busy={busy} onAmend={onAmend} />
       ))}

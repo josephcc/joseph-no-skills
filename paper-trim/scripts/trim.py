@@ -512,6 +512,21 @@ def status(rv: Review, words_now: int | None = None) -> dict:
 
     moot = {e["id"]: moot_of(e) for e in edits}
     out_groups = {}
+    # [B] comment threads, indexed by the group they hang off, so the page can
+    # show the conversation beside the decision it is about.
+    inbox_now = rv.inbox()
+    threads_by_group: dict[str, list[dict]] = {}
+    for root in [o for o in inbox_now if o.get("op") == "comment"]:
+        threads_by_group.setdefault(str(root.get("target")), []).append({
+            "id": root["id"],
+            "by": root.get("by", "?"),
+            "at": root.get("at"),
+            "text": (root.get("args") or {}).get("text", ""),
+            "resolved": root.get("status") == "resolved",
+            "replies": [{"by": r.get("by", "?"), "at": r.get("at"), "text": (r.get("args") or {}).get("text", "")}
+                        for r in inbox_now if r.get("op") == "reply" and r.get("target") == root["id"]],
+        })
+
     projected_delta = 0
     for g in groups:
         gid, kind = g["id"], g["kind"]
@@ -536,6 +551,7 @@ def status(rv: Review, words_now: int | None = None) -> dict:
             "stale": any(e["id"] in stale for e in mine),
             "note": (dec.get(gid) or {}).get("note"),
             "pending": any(e["side"] != w for e in mine if not (moot.get(e["id"]) and moot[e["id"]] != gid)),
+            "threads": threads_by_group.get(gid, []),
         }
     counts = {"applied": {"total": 0, "unreviewed": 0, "kept": 0, "reverted": 0, "hidden": 0},
               "proposed": {"total": 0, "undecided": 0, "accepted": 0, "rejected": 0}}
@@ -558,6 +574,8 @@ def status(rv: Review, words_now: int | None = None) -> dict:
         "counts": counts,
         "stale": stale,
         "pending": sum(1 for g in out_groups.values() if g["pending"]),
+        # comment threads still waiting on the agent ([B])
+        "threads": len(open_threads(inbox_now)),
     }
 
 
@@ -626,7 +644,12 @@ def _apply(rv: Review, dry_run: bool, words: bool) -> dict:
     # read here: a click that lands while this runs stays pending for the next apply.
     with locked(rv.dir, INBOX_LOCK):
         ops = rv.inbox()
-    read_ids = {op.get("id") for op in ops if op.get("status") == "pending"}
+    # A comment thread is not a decision and apply changes nothing about it, so
+    # it must not be marked applied here — it stays open until a reply resolves
+    # it. Without this exclusion the first apply after a comment closes it
+    # silently and the agent never sees the question.
+    read_ids = {op.get("id") for op in ops
+                if op.get("status") == "pending" and op.get("op") not in ("comment", "reply")}
     edits, groups = rv.edits(), rv.groups()
     dec = decisions(rv, ops)
     texts, stale = _locate_all(rv, edits)
@@ -1800,6 +1823,9 @@ def cmd_status(args) -> int:
     print(f"{st['title']}: {st['words_now']} words now, {st['projected']} with every decision applied (budget {st['budget']})")
     print(f"  applied cuts: {c['applied']['total']} ({c['applied']['unreviewed']} unreviewed, {c['applied']['kept']} kept, {c['applied']['reverted']} reverted)")
     print(f"  proposals:    {c['proposed']['total']} ({c['proposed']['undecided']} undecided, {c['proposed']['accepted']} accepted, {c['proposed']['rejected']} rejected)")
+    if st.get("threads"):
+        n = st["threads"]
+        print(f"  {n} open thread{'' if n == 1 else 's'} waiting on the agent")
     if st["stale"]:
         print(f"  stale: {', '.join(st['stale'])}")
     return 0
@@ -1889,6 +1915,89 @@ def cmd_amend(args) -> int:
                       "target": args.edit, "args": {"text": args.text}, "note": args.note,
                       "status": "pending"})
         write_jsonl(rv.inbox_path, inbox)
+    return 0
+
+
+def _next_op_id(inbox: list[dict]) -> str:
+    n = max([int(op["id"].split("-")[1]) for op in inbox if re.fullmatch(r"op-\d+", str(op.get("id", "")))] + [0])
+    return f"op-{n + 1:04d}"
+
+
+def cmd_comment(args) -> int:
+    """comment GROUP --text "..." — ask the agent to revise a proposal.
+
+    A thread, not a decision: it changes no text, so `apply` leaves it alone
+    and it stays open until a reply resolves it. That is the whole point —
+    the author says what is wrong with a proposal and the agent answers.
+    """
+    rv = Review(args.dir)
+    if args.group not in {g["id"] for g in rv.groups()}:
+        print(f"no such group: {args.group}", file=sys.stderr)
+        return 1
+    if not args.text.strip():
+        print("a comment needs text", file=sys.stderr)
+        return 1
+    with locked(rv.dir, INBOX_LOCK):
+        inbox = rv.inbox()
+        inbox.append({"id": _next_op_id(inbox), "at": now(), "by": args.by, "op": "comment",
+                      "target": args.group, "args": {"text": args.text}, "note": None,
+                      "status": "pending"})
+        write_jsonl(rv.inbox_path, inbox)
+    return 0
+
+
+def cmd_reply(args) -> int:
+    """reply THREAD --text "..." [--resolve] — the agent answering the author.
+
+    Resolving is deliberate and separate: an answer does not always settle the
+    question, and a thread the author is still arguing with should stay open.
+    """
+    rv = Review(args.dir)
+    with locked(rv.dir, INBOX_LOCK):
+        inbox = rv.inbox()
+        root = next((o for o in inbox if o.get("id") == args.thread and o.get("op") == "comment"), None)
+        if root is None:
+            print(f"no such thread: {args.thread}", file=sys.stderr)
+            return 1
+        inbox.append({"id": _next_op_id(inbox), "at": now(), "by": args.by, "op": "reply",
+                      "target": args.thread, "args": {"text": args.text}, "note": None,
+                      "status": "applied"})
+        if args.resolve:
+            root["status"] = "resolved"
+            root["resolved_at"] = now()
+        write_jsonl(rv.inbox_path, inbox)
+    return 0
+
+
+def open_threads(inbox: list[dict]) -> list[dict]:
+    """Comment threads still waiting on the agent, oldest first."""
+    return [o for o in inbox if o.get("op") == "comment" and o.get("status") not in ("resolved",)]
+
+
+def cmd_threads(args) -> int:
+    """What the author has asked for, with every reply under it."""
+    rv = Review(args.dir)
+    inbox = rv.inbox()
+    groups = {g["id"]: g for g in rv.groups()}
+    roots = [o for o in inbox if o.get("op") == "comment"] if args.all else open_threads(inbox)
+    if not roots:
+        print("no open threads")
+        return 0
+    for root in roots:
+        g = groups.get(str(root.get("target")), {})
+        head = f"{root['id']}  {root.get('target')}"
+        if g.get("kind"):
+            head += f"  ({g['kind']}"
+            if g.get("title"):
+                head += f": {g['title']}"
+            head += ")"
+        if root.get("status") == "resolved":
+            head += "  [resolved]"
+        print(head)
+        print(f"  {root.get('by', '?')}: {(root.get('args') or {}).get('text', '')}")
+        for r in inbox:
+            if r.get("op") == "reply" and r.get("target") == root["id"]:
+                print(f"    {r.get('by', '?')}: {(r.get('args') or {}).get('text', '')}")
     return 0
 
 
@@ -2017,6 +2126,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-words", action="store_true")
     p.add_argument("--json", action="store_true")
     sub.add_parser("verify")
+    p = sub.add_parser("comment", help="ask the agent to revise a proposal")
+    p.add_argument("group"); p.add_argument("--text", required=True); p.add_argument("--by", default="user")
+    p = sub.add_parser("reply", help="answer a comment thread")
+    p.add_argument("thread"); p.add_argument("--text", required=True)
+    p.add_argument("--resolve", action="store_true", help="close the thread as answered")
+    p.add_argument("--by", default="agent")
+    p = sub.add_parser("threads", help="open comment threads, with their replies")
+    p.add_argument("--all", action="store_true", help="include resolved threads")
     p = sub.add_parser("amend", help="replace a cut's new wording with the author's own")
     p.add_argument("edit", help="the edit id to reword")
     p.add_argument("--text", required=True, help="the author's wording for this span")
@@ -2038,6 +2155,7 @@ _COMMANDS = {
     "init": cmd_init, "import-edits": cmd_import_edits, "import-diff": cmd_import_diff, "propose": cmd_propose,
     "words": cmd_words, "render": cmd_render, "status": cmd_status, "decide": cmd_decide, "apply": cmd_apply,
     "verify": cmd_verify, "reconcile": cmd_reconcile, "amend": cmd_amend,
+    "comment": cmd_comment, "reply": cmd_reply, "threads": cmd_threads,
 }
 
 

@@ -33,6 +33,7 @@ const gs = (kind: 'applied' | 'proposed', choice: GroupState['choice'], want: 'o
   stale: false,
   note: null,
   pending: false,
+  threads: [],
 });
 
 const r = (v: string): Tok => ({ k: 'r', v, s: [] });
