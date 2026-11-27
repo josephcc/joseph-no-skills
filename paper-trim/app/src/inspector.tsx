@@ -1,5 +1,5 @@
 // The selected decision: what it changes, why, what it is worth, and the two buttons.
-import { Fragment, useMemo } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { openInEditor } from './api';
 import { choicesFor } from './model';
 import { InlineTok } from './paper';
@@ -50,7 +50,56 @@ function Changed({ e }: { e: EditInfo }) {
   );
 }
 
-function EditBox({ e, multi }: { e: EditInfo; multi: boolean }) {
+/**
+ * The author's own wording for one edit — the third option beside keep and
+ * revert. It replaces what this edit's new side SAYS, so it stays one
+ * decision, and revert still restores the paper's original rather than the
+ * amendment.
+ *
+ * The box holds raw LaTeX, not rendered text: a span can carry \cite, \ref
+ * and macros, and editing the rendered form would silently drop them.
+ */
+function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edit: string, text: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(e.new_src);
+  useEffect(() => {
+    setText(e.new_src);
+    setOpen(false);
+  }, [e.id, e.new_src]);
+  // Stale means it is not where it says it is; amending would write into the wrong span.
+  if (e.stale) return null;
+  if (!open) {
+    return (
+      <button className="link amend-open" onClick={() => setOpen(true)} title="Replace this wording with your own">
+        Use my wording…
+      </button>
+    );
+  }
+  const changed = text !== e.new_src;
+  return (
+    <div className="amend">
+      <textarea
+        className="amend-box"
+        value={text}
+        spellCheck={false}
+        rows={Math.min(8, Math.max(2, text.split('\n').length + 1))}
+        onChange={(ev) => setText(ev.target.value)}
+        aria-label="Your wording for this edit, as LaTeX"
+      />
+      <div className="amend-actions">
+        <button className="btn yes" disabled={busy || !changed} onClick={() => { onAmend(e.id, text); setOpen(false); }}>
+          Use this
+        </button>
+        <button className="btn ghost" disabled={busy} onClick={() => { setText(e.new_src); setOpen(false); }}>
+          Cancel
+        </button>
+      </div>
+      {e.new_was != null && <p className="amend-note">The agent had: {e.new_was}</p>}
+    </div>
+  );
+}
+
+function EditBox({ e, multi, busy, onAmend }: { e: EditInfo; multi: boolean; busy: boolean; onAmend: (edit: string, text: string) => void }) {
   const insert = e.kind === 'proposed' && !e.old_runs.length;
   return (
     <div className="ebox">
@@ -78,6 +127,7 @@ function EditBox({ e, multi }: { e: EditInfo; multi: boolean }) {
           <Runs runs={e.new_runs} />
         </div>
       </div>
+      <Amend e={e} busy={busy} onAmend={onAmend} />
       {e.stale && <p className="warn">This edit's text is no longer in the paper where it was. Apply refuses to write it.</p>}
     </div>
   );
@@ -90,9 +140,10 @@ export function Inspector(props: {
   section: string;
   busy: boolean;
   onDecide: (gid: string, choice: string) => void;
+  onAmend: (edit: string, text: string) => void;
   onNext: () => void;
 }) {
-  const { doc, gid, g, section, busy, onDecide, onNext } = props;
+  const { doc, gid, g, section, busy, onDecide, onAmend, onNext } = props;
   if (!gid || !g) {
     return (
       <aside className="inspector empty">
@@ -149,7 +200,7 @@ export function Inspector(props: {
       {g.moot && <p className="note">This cut sits inside proposal {g.moot}, which removes the text around it, so its own decision does not matter while that proposal stands.</p>}
       {g.pending && <p className="note">Decided but not yet written into the paper. Use “Write to paper” at the top.</p>}
       {eds.map((e) => (
-        <EditBox key={e.id} e={e} multi={eds.length > 1} />
+        <EditBox key={e.id} e={e} multi={eds.length > 1} busy={busy} onAmend={onAmend} />
       ))}
       <Keys />
     </aside>

@@ -673,3 +673,74 @@ def test_reconcile_refuses_while_a_proposal_is_applied(paper: Path, review: Path
     # The proposal's text is in no revision of the base, so the check is not
     # meaningful and must say so rather than report a confusing difference.
     assert trim.main(["-d", str(review), "reconcile", "--base", "HEAD"]) != 0
+
+
+# ---------------------------------------------------------------------------------------------
+# [A] the author's own wording, as a third option beside keep/revert
+# ---------------------------------------------------------------------------------------------
+def amend(review: Path, eid: str, text: str, by: str = "user") -> int:
+    return trim.main(["-d", str(review), "amend", eid, "--text", text, "--by", by])
+
+
+def test_amend_puts_the_authors_wording_in_a_cut_that_is_live(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    assert amend(review, eid, "to arrange") == 0
+    apply(review)
+    intro = (paper / "intro.tex").read_text()
+    assert "to arrange" in intro and "to organize" not in intro
+    # It is the cut's new side now, so the machinery sees one decision, not two.
+    e = load_edits(review)[eid]
+    assert e["new"] == "to arrange" and e["side"] == "new"
+
+
+def test_amending_keeps_what_the_agent_had_written(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    amend(review, eid, "to arrange")
+    apply(review)
+    e = load_edits(review)[eid]
+    # old is still the paper's original, and the agent's wording is kept for the audit.
+    assert e["old"] == "to better organize"
+    assert e["new_was"] == "to organize"
+
+
+def test_reverting_an_amended_cut_restores_the_original_not_the_amendment(paper: Path, review: Path):
+    original = (paper / "intro.tex").read_text()
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    amend(review, eid, "to arrange")
+    apply(review)
+    decide(review, eid, "revert")
+    apply(review)
+    assert (paper / "intro.tex").read_text() == original
+
+
+def test_amending_a_reverted_cut_changes_no_file_until_it_is_kept(paper: Path, review: Path):
+    original = (paper / "intro.tex").read_text()
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    apply(review)
+    assert amend(review, eid, "to arrange") == 0
+    apply(review)
+    assert (paper / "intro.tex").read_text() == original   # still on the old side
+    decide(review, eid, "keep")
+    apply(review)
+    assert "to arrange" in (paper / "intro.tex").read_text()
+
+
+def test_amend_rejects_an_unknown_edit(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    assert amend(review, "NOPE", "x") != 0
+
+
+def test_amending_twice_keeps_the_agents_original_not_the_first_amendment(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    amend(review, eid, "to arrange")
+    apply(review)
+    amend(review, eid, "to order")
+    apply(review)
+    e = load_edits(review)[eid]
+    assert e["new"] == "to order" and e["new_was"] == "to organize"

@@ -631,13 +631,41 @@ def _apply(rv: Review, dry_run: bool, words: bool) -> dict:
     dec = decisions(rv, ops)
     texts, stale = _locate_all(rv, edits)
     gkind = {g["id"]: g["kind"] for g in groups}
+
+    # The author's own wording, before any side moves: it only changes what the
+    # new side SAYS, so a transition afterwards carries it rather than fighting it.
+    #
+    # Snapshot the files first. Taken any later, an amendment's own change is
+    # already in `texts` when the two are compared and apply writes nothing.
+    before = dict(texts)
+    amends = _amendments(ops)
+    if amends:
+        by_id = {e["id"]: e for e in edits}
+        unknown = sorted(set(amends) - set(by_id))
+        if unknown:
+            raise ApplyError("amendments for edits that are not here: " + ", ".join(unknown))
+        blocked = sorted(i for i in amends if i in stale)
+        if blocked:
+            raise ApplyError("these edits no longer match the paper, so they cannot be amended: " + ", ".join(blocked))
+        for eid, text in amends.items():
+            ed = by_id[eid]
+            if ed.get("new_was") is None:
+                ed["new_was"] = ed["new"]          # what the agent wrote, kept for the audit
+            ed["new"] = text
+            ed["_dirty"] = True                     # the word delta is no longer what it was
+            if ed["side"] == "new" and ed.get("start") is not None:
+                # Live in the paper: splice the author's text in, which also shifts
+                # every neighbouring offset and refreshes this edit's own span.
+                _transition(edits, texts, ed, "new")
+            # On the old side there is nothing in the file to change; keeping the
+            # cut later writes the author's wording instead of the agent's.
+
     want = {g["id"]: desired_side(g["kind"], (dec.get(g["id"]) or {}).get("choice")) for g in groups}
     todo = [e for e in edits if e["side"] != want.get(e["group"], e["side"]) and not e.get("inside")]
     bad = [e["id"] for e in todo if e["id"] in stale]
     if bad:
         raise ApplyError("these edits no longer match the paper (re-anchor or drop them first): " + ", ".join(bad))
     report = {"reverted": [], "kept": [], "accepted": [], "rejected": [], "skipped": [], "files": []}
-    before = dict(texts)
     # Rejecting a proposal brings back the edits it had hidden, and their own decisions may still be
     # waiting, so go round until nothing moves.
     for _ in range(4):
@@ -1522,6 +1550,11 @@ def render(rv: Review) -> dict:
             "line": line_of(t, e["start"]) if e.get("start") is not None else e.get("line"),
             "stale": e["id"] in stale,
             "old_runs": parse_fragment(e["old"], ctx), "new_runs": parse_fragment(e["new"], ctx),
+            # The raw LaTeX of both sides. The runs are for reading; these are
+            # what the author edits when they want their own wording, and what
+            # `amend` expects back. `new_was` is the agent's text once the
+            # author has replaced it, so the page can still show what it was.
+            "old_src": e["old"], "new_src": e["new"], "new_was": e.get("new_was"),
         }
     return {"title": rv.title, "budget": rv.budget, "paper": str(rv.paper), "files": files,
             "tokens": tokens, "edits": out_edits, "groups": groups}
@@ -1832,6 +1865,44 @@ def cmd_verify(args) -> int:
     return 1 if stale else 0
 
 
+def cmd_amend(args) -> int:
+    """amend EDIT --text "..." — the author's own wording, beside keep and revert.
+
+    Not a third `side`. The engine is built on two texts and a side that picks
+    one; a third would reach into apply, moot_of, capture, restore and the word
+    counts. Instead the author's wording *becomes* the edit's new side. The
+    decision stays one decision, revert still restores the paper's original,
+    and every later check — reconcile included — keeps working unchanged.
+
+    The agent's wording is kept in `new_was`, so an audit can still show what
+    was proposed against what the author wrote. A second amendment does not
+    overwrite it: the agent's original is the one worth keeping.
+    """
+    rv = Review(args.dir)
+    if args.edit not in {e["id"] for e in rv.edits()}:
+        print(f"no such edit: {args.edit}", file=sys.stderr)
+        return 1
+    with locked(rv.dir, INBOX_LOCK):
+        inbox = rv.inbox()
+        n = max([int(op["id"].split("-")[1]) for op in inbox if re.fullmatch(r"op-\d+", str(op.get("id", "")))] + [0])
+        inbox.append({"id": f"op-{n + 1:04d}", "at": now(), "by": args.by, "op": "amend",
+                      "target": args.edit, "args": {"text": args.text}, "note": args.note,
+                      "status": "pending"})
+        write_jsonl(rv.inbox_path, inbox)
+    return 0
+
+
+def _amendments(ops: list[dict]) -> dict[str, str]:
+    """The latest amendment per edit among the operations this apply read."""
+    out: dict[str, str] = {}
+    for op in ops:
+        if op.get("op") == "amend" and op.get("status") == "pending":
+            text = (op.get("args") or {}).get("text")
+            if isinstance(text, str):
+                out[str(op.get("target"))] = text
+    return out
+
+
 def cmd_reconcile(args) -> int:
     """Check the records still account for exactly what git says changed.
 
@@ -1946,6 +2017,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-words", action="store_true")
     p.add_argument("--json", action="store_true")
     sub.add_parser("verify")
+    p = sub.add_parser("amend", help="replace a cut's new wording with the author's own")
+    p.add_argument("edit", help="the edit id to reword")
+    p.add_argument("--text", required=True, help="the author's wording for this span")
+    p.add_argument("--by", default="user")
+    p.add_argument("--note", default=None)
     p = sub.add_parser("reconcile", help="check the records still account for what git says changed")
     p.add_argument("--base", required=True, help="the revision the applied edits were made against")
     args = ap.parse_args(argv)
@@ -1961,7 +2037,7 @@ def main(argv: list[str] | None = None) -> int:
 _COMMANDS = {
     "init": cmd_init, "import-edits": cmd_import_edits, "import-diff": cmd_import_diff, "propose": cmd_propose,
     "words": cmd_words, "render": cmd_render, "status": cmd_status, "decide": cmd_decide, "apply": cmd_apply,
-    "verify": cmd_verify, "reconcile": cmd_reconcile,
+    "verify": cmd_verify, "reconcile": cmd_reconcile, "amend": cmd_amend,
 }
 
 

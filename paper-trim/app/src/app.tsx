@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { applyAll, decide, getDoc, getState, onChange, reviewDir } from './api';
+import { applyAll, decide, amend, getDoc, getState, onChange, reviewDir } from './api';
 import { Inspector } from './inspector';
 import { buildBlocks, nextUndecided, orderGroups, sections, type View } from './model';
 import { Paper, type PaperCtx } from './paper';
@@ -159,6 +159,22 @@ export function App() {
       }
     },
     [groups, loadState, fail, inOrder],
+  );
+
+  // The author's own wording. It goes through the same ordered queue as a
+  // decision, or an amendment and the decision it belongs to could be written
+  // out of order. There is no optimistic local state: the new text only exists
+  // once trim.py has written it, so reload rather than guess.
+  const onAmend = useCallback(
+    async (edit: string, text: string) => {
+      try {
+        await inOrder(() => amend(edit, text));
+        await loadState();
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [loadState, fail, inOrder],
   );
 
   const unreviewed = useMemo(
@@ -352,6 +368,7 @@ export function App() {
           section={selected && firstEdit[selected] ? sec[firstEdit[selected]] ?? '' : ''}
           busy={busy}
           onDecide={(gid, choice) => void onDecide(gid, choice)}
+          onAmend={(edit, text) => void onAmend(edit, text)}
           onNext={goNext}
         />
       </main>

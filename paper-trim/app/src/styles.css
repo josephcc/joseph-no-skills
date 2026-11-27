@@ -832,3 +832,15 @@ kbd {
   background: #8f231a;
   color: #fff;
 }
+
+/* [A] the author's own wording for an edit */
+.amend-open { display: inline-block; margin-top: 6px; font-size: 12px; }
+.amend { margin-top: 8px; }
+.amend-box {
+  width: 100%; box-sizing: border-box; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #11181c; background: #fff; border: 1px solid #c7d0d6; border-radius: 6px; padding: 6px 8px;
+  resize: vertical;
+}
+.amend-box:focus { outline: 2px solid #3b82f6; outline-offset: -1px; border-color: #3b82f6; }
+.amend-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.amend-note { margin: 6px 0 0; font-size: 11px; color: #5b6b73; }

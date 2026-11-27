@@ -120,6 +120,11 @@ export interface EditInfo {
   stale: boolean;
   old_runs: Tok[];
   new_runs: Tok[];
+  /** Raw LaTeX of each side. The runs render; these are what the author edits. */
+  old_src: string;
+  new_src: string;
+  /** The agent's wording, kept once the author has replaced it. */
+  new_was: string | null;
 }
 
 export interface GroupInfo {

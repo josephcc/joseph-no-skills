@@ -16,6 +16,9 @@ const edit = (id: string, kind: 'applied' | 'proposed', side: 'old' | 'new', ext
   stale: false,
   old_runs: [{ k: 'r', v: 'OLD', s: [] }],
   new_runs: [{ k: 'r', v: 'NEW', s: [] }],
+  old_src: '',
+  new_src: '',
+  new_was: null,
   ...extra,
 });
 

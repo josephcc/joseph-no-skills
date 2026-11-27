@@ -266,6 +266,27 @@ async function runServer() {
       .catch(fail(res));
   });
 
+  // The author's own wording for one edit. Like /api/decide this only queues an
+  // operation; trim.py apply remains the only thing that writes a .tex file.
+  app.post('/api/amend', (req, res) => {
+    const dir = need(req, res, 'body');
+    if (!dir) return;
+    const edit = String(req.body?.edit ?? '');
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(edit))
+      return res.status(400).json({ error: 'edit must be an edit id' });
+    const text = req.body?.text;
+    if (typeof text !== 'string') return res.status(400).json({ error: 'text must be a string' });
+    // The span is LaTeX source, and empty is legitimate (it makes the cut a
+    // deletion), so only the upper bound is worth guarding.
+    if (text.length > 20000) return res.status(400).json({ error: 'text is too long for one edit' });
+    runTrim(dir, ['amend', '--text', text, '--', edit], { json: false })
+      .then(() => {
+        stateCache.delete(dir);
+        res.json({ ok: true });
+      })
+      .catch(fail(res));
+  });
+
   app.post('/api/apply', (req, res) => {
     const dir = need(req, res, 'body');
     if (!dir) return;
