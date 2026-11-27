@@ -1,0 +1,675 @@
+"""Pins the seams of trim.py that would fail silently: where an edit sits in a file that other
+edits keep changing, what the renderer keeps and drops from the LaTeX, and what `apply` writes
+when decisions nest or the file moved underneath them. Run:
+
+    cd ~/.claude/skills/paper-trim && uv run --with pytest python -m pytest tests -q
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import trim  # noqa: E402
+
+FIX = Path(__file__).parent / "fixtures" / "paper"
+HAS_TEXCOUNT = shutil.which("texcount") is not None
+
+INTRO_SENT_OLD = "One of the central aims of a survey is to better organize the work that came before it."
+INTRO_SENT_NEW = "A central aim of a survey is to organize the work that came before it."
+
+
+# ---------------------------------------------------------------------------------------------
+# fixtures
+# ---------------------------------------------------------------------------------------------
+@pytest.fixture
+def paper(tmp_path: Path) -> Path:
+    dst = tmp_path / "paper"
+    shutil.copytree(FIX, dst)
+    return dst
+
+
+@pytest.fixture
+def review(paper: Path) -> Path:
+    rdir = paper / "trim"
+    assert trim.main(["-d", str(rdir), "init", "--paper", str(paper), "--budget", "40", "--title", "Fixture"]) == 0
+    return rdir
+
+
+def edit_intro_as_applied(paper: Path, review: Path, pairs: list[list[str]]) -> None:
+    """Simulate a trim pass that already happened: keep the original as the base, write the
+    edited file, then import the pairs against that base."""
+    intro = paper / "intro.tex"
+    base = intro.read_text()
+    edited = base
+    for old, new in pairs:
+        assert edited.count(old) == 1
+        edited = edited.replace(old, new)
+    base_file = review / "intro.base.tex"
+    base_file.write_text(base)
+    intro.write_text(edited)
+    edits_json = review / "intro.edits.json"
+    edits_json.write_text(json.dumps(pairs))
+    assert trim.main(["-d", str(review), "import-edits", "--file", "intro.tex", "--edits", str(edits_json),
+                      "--base-file", str(base_file), "--no-words"]) == 0
+
+
+def load_edits(review: Path) -> dict[str, dict]:
+    return {e["id"]: e for e in trim.read_jsonl(review / "edits.jsonl")}
+
+
+def decide(review: Path, target: str, choice: str) -> None:
+    assert trim.main(["-d", str(review), "decide", target, choice]) == 0
+
+
+def apply(review: Path) -> None:
+    assert trim.main(["-d", str(review), "apply", "--no-words"]) == 0
+
+
+def all_text(tokens: list[dict]) -> str:
+    out = []
+    for t in tokens:
+        if t["k"] == "r":
+            out.append(t["v"])
+        elif t["k"] == "h":
+            out.append(" ".join(r.get("v", "") for r in t["runs"]))
+    return " ".join(out)
+
+
+# ---------------------------------------------------------------------------------------------
+# finding and replaying edits
+# ---------------------------------------------------------------------------------------------
+def test_live_positions_skip_comments():
+    text = "a foo\n% foo in a comment\nb foo % trailing foo\n"
+    pos = trim.live_positions(text, "foo")
+    assert pos == [2, text.index("b foo") + 2]
+
+
+def test_replay_records_spans_in_the_final_text():
+    base = INTRO_SENT_OLD + " Authors describe observations."
+    pairs = [["One of the central aims", "A central aim"], ["to better organize", "to organize"]]
+    final, recs = trim.replay(base, pairs)
+    assert final == INTRO_SENT_NEW + " Authors describe observations."
+    assert [final[r["start"]:r["end"]] for r in recs] == ["A central aim", "to organize"]
+
+
+def test_replay_composes_an_edit_made_inside_an_earlier_edit():
+    base = "Her papers covers a wide range of observations, such as task accuracy."
+    pairs = [
+        ["papers covers a wide range of observations, such as task", "papers cover a wide range of observations, on task"],
+        ["cover a wide range of observations, on task", "cover observations on task"],
+    ]
+    final, recs = trim.replay(base, pairs)
+    assert final == "Her papers cover observations on task accuracy."
+    assert len(recs) == 1
+    assert recs[0]["old"] == pairs[0][0] and recs[0]["new"] == "papers cover observations on task"
+
+
+def test_replay_rejects_missing_and_ambiguous_edits():
+    with pytest.raises(ValueError, match="not found"):
+        trim.replay("abc", [["xyz", "q"]])
+    with pytest.raises(ValueError, match="2 live matches"):
+        trim.replay("ab ab", [["ab", "q"]])
+
+
+# ---------------------------------------------------------------------------------------------
+# rendering the whole paper
+# ---------------------------------------------------------------------------------------------
+def test_render_keeps_the_paper_and_drops_what_never_prints(review: Path):
+    doc = trim.render(trim.Review(review))
+    toks = doc["tokens"]
+    heads = [(t["num"], " ".join(r.get("v", "") for r in t["runs"]).strip(), t["zone"]) for t in toks if t["k"] == "h"]
+    assert ("1", "Introduction", "body") in heads
+    assert ("2.1", "Details", "body") in heads
+    assert ("A", "Extra Material", "appendix") in heads
+    text = all_text(toks)
+    assert "a comment line" not in text                       # comments never render
+    assert "Alt text" not in text                             # \Description is alt text
+    assert "Widget" in text                                   # \newcommand macros expand
+    cites = [t for t in toks if t["k"] == "cite"]
+    assert cites and cites[0]["n"] == ["1", "2"]              # numbers come from main.aux
+    refs = [t for t in toks if t["k"] == "ref"]
+    assert any(t["v"] == "2" for t in refs)
+    assert "§" in text
+    fns = [t for t in toks if t["k"] == "fn"]
+    assert fns and "Footnotes are not counted." in " ".join(r["v"] for r in fns[0]["runs"] if r["k"] == "r")
+    assert "Footnotes are not counted." not in text           # a footnote is not body text
+    figs = [t for t in toks if t["k"] == "fig"]
+    assert figs and figs[0]["images"] == ["images/fig.png"] and figs[0]["num"] == "1"
+    assert "A caption that does not count." in " ".join(r.get("v", "") for r in figs[0]["caption"])
+    assert any(t["k"] == "list" for t in toks) and sum(t["k"] == "item" for t in toks) == 2
+    assert any(t["k"] == "math" and "p<0.05" in t["v"] for t in toks)
+    assert "85.8%" in text
+
+
+def test_a_highlight_macro_spans_a_paragraph_break(review: Path):
+    toks = trim.render(trim.Review(review))["tokens"]
+    i0 = next(i for i, t in enumerate(toks) if t["k"] == "r" and "A highlighted paragraph" in t["v"])
+    i1 = next(i for i, t in enumerate(toks) if t["k"] == "r" and "second paragraph" in t["v"])
+    assert any(t["k"] == "par" for t in toks[i0:i1])
+    assert "rev:rev" in toks[i0]["s"] and "rev:rev" in toks[i1]["s"]
+
+
+def test_edit_markers_land_around_the_edited_text_even_inside_a_macro(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [
+        ["One of the central aims of a survey is to better organize", "A central aim of a survey is to organize"],
+        ["spans two lines.", "spans lines."],                                   # inside \rev{...}
+    ])
+    doc = trim.render(trim.Review(review))
+    toks = doc["tokens"]
+    ids = [e["id"] for e in trim.read_jsonl(review / "edits.jsonl")]
+    for eid, expect in zip(ids, ["A central aim of a survey is to organize", "spans lines."]):
+        s = next(i for i, t in enumerate(toks) if t["k"] == "mark" and t["e"] == "s" and t["id"] == eid)
+        e = next(i for i, t in enumerate(toks) if t["k"] == "mark" and t["e"] == "e" and t["id"] == eid)
+        inner = "".join(t["v"] for t in toks[s:e] if t["k"] == "r")
+        assert " ".join(inner.split()) == expect
+    # the other side of each edit is shipped as runs, so the page can show what was cut
+    e0 = doc["edits"][ids[0]]
+    assert "One of the central aims" in "".join(r.get("v", "") for r in e0["old_runs"])
+    assert e0["line"] == 4
+
+
+# ---------------------------------------------------------------------------------------------
+# applying decisions
+# ---------------------------------------------------------------------------------------------
+def test_revert_then_keep_round_trips_the_file(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [[INTRO_SENT_OLD, INTRO_SENT_NEW]])
+    (eid,) = load_edits(review)
+    decide(review, eid, "revert")
+    apply(review)
+    assert INTRO_SENT_OLD in (paper / "intro.tex").read_text()
+    assert load_edits(review)[eid]["side"] == "old"
+    decide(review, eid, "keep")
+    apply(review)
+    assert INTRO_SENT_NEW in (paper / "intro.tex").read_text()
+    assert load_edits(review)[eid]["side"] == "new"
+    assert all(op["status"] == "applied" for op in trim.read_jsonl(review / "inbox.jsonl"))
+
+
+def test_reverting_an_earlier_edit_keeps_later_spans_correct(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [
+        ["One of the central aims", "A central aim"],
+        ["Authors describe", "Writers describe"],
+    ])
+    first, second = load_edits(review)
+    decide(review, first, "revert")
+    apply(review)
+    text = (paper / "intro.tex").read_text()
+    e2 = load_edits(review)[second]
+    assert text[e2["start"]:e2["end"]] == "Writers describe"
+    decide(review, second, "revert")
+    apply(review)
+    assert "Authors describe" in (paper / "intro.tex").read_text()
+
+
+def test_accepting_a_proposal_moots_the_applied_edit_inside_it_and_rejecting_restores_it(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    (inner,) = load_edits(review)
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "Cut the opening sentence", "why": "test",
+                                  "edits": [{"file": "intro.tex", "old": "One of the central aims of a survey is to organize the work that came before it.\n", "new": ""}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    pid = next(g["id"] for g in json.loads((review / "groups.json").read_text()) if g["kind"] == "proposed")
+    decide(review, pid, "accept")
+    apply(review)
+    text = (paper / "intro.tex").read_text()
+    assert "central aims" not in text
+    assert load_edits(review)[inner]["inside"] == pid
+    decide(review, pid, "reject")
+    apply(review)
+    text = (paper / "intro.tex").read_text()
+    e = load_edits(review)[inner]
+    assert e.get("inside") is None and text[e["start"]:e["end"]] == "to organize"
+
+
+def test_a_proposal_may_not_cut_through_an_applied_edit(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "bad", "edits": [{"file": "intro.tex", "old": "is to orga", "new": ""}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) != 0
+
+
+def test_a_move_proposal_deletes_in_one_file_and_inserts_in_another(paper: Path, review: Path):
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "Move the procedure sentence to the appendix", "category": "move",
+                                  "edits": [
+                                      {"file": "method.tex", "old": "We used a very simple procedure that was quite effective in practice.\n", "new": ""},
+                                      {"file": "appendix.tex", "after": "Appendix text is not counted.", "insert": "\nWe used a very simple procedure that was quite effective in practice."},
+                                  ]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    pid = next(g["id"] for g in json.loads((review / "groups.json").read_text()))
+    decide(review, pid, "accept")
+    apply(review)
+    assert "simple procedure" not in (paper / "method.tex").read_text()
+    assert "simple procedure" in (paper / "appendix.tex").read_text()
+    decide(review, pid, "reject")
+    apply(review)
+    assert "simple procedure" in (paper / "method.tex").read_text()
+    assert "simple procedure" not in (paper / "appendix.tex").read_text()
+
+
+def test_an_edit_reanchors_after_an_outside_change_and_goes_stale_when_its_text_changes(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [[INTRO_SENT_OLD, INTRO_SENT_NEW]])
+    (eid,) = load_edits(review)
+    intro = paper / "intro.tex"
+    intro.write_text("% a co-author added a line above\n" + intro.read_text())
+    st = trim.status(trim.Review(review))
+    assert eid not in st["stale"]
+    intro.write_text(intro.read_text().replace(INTRO_SENT_NEW, "Something else entirely."))
+    st = trim.status(trim.Review(review))
+    assert eid in st["stale"]
+    decide(review, eid, "revert")
+    assert trim.main(["-d", str(review), "apply", "--no-words"]) != 0     # refuses to write a stale edit
+
+
+def test_latest_decision_wins_and_projection_follows_it(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [[INTRO_SENT_OLD, INTRO_SENT_NEW]])
+    (eid,) = load_edits(review)
+    rows = trim.read_jsonl(review / "edits.jsonl")
+    rows[0]["words"] = -3
+    trim.write_jsonl(review / "edits.jsonl", rows)
+    decide(review, eid, "revert")
+    decide(review, eid, "keep")
+    decide(review, eid, "revert")
+    st = trim.status(trim.Review(review), words_now=100)
+    assert st["groups"][eid]["choice"] == "revert"
+    assert st["projected"] == 103
+
+
+@pytest.mark.skipif(not HAS_TEXCOUNT, reason="texcount not installed")
+def test_word_deltas_come_from_texcount(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [[INTRO_SENT_OLD, INTRO_SENT_NEW]])
+    assert trim.main(["-d", str(review), "words"]) == 0
+    (e,) = trim.read_jsonl(review / "edits.jsonl")
+    assert e["words"] == -3
+    now = trim.paper_words(trim.Review(review))
+    assert isinstance(now, int) and now > 0
+
+
+# ---------------------------------------------------------------------------------------------
+# seams found on a real paper
+# ---------------------------------------------------------------------------------------------
+def test_a_blank_line_after_a_comment_line_still_ends_the_paragraph(paper: Path, review: Path):
+    (paper / "method.tex").write_text(
+        "\\section{Method}\nFirst paragraph. % a trailing comment\n\nSecond paragraph.\n% only a comment\n\nThird.\n")
+    toks = trim.render(trim.Review(review))["tokens"]
+    i1 = next(i for i, t in enumerate(toks) if t["k"] == "r" and "First paragraph." in t["v"])
+    i2 = next(i for i, t in enumerate(toks) if t["k"] == "r" and "Second paragraph." in t["v"])
+    i3 = next(i for i, t in enumerate(toks) if t["k"] == "r" and "Third." in t["v"])
+    assert i1 < i2 < i3
+    assert sum(t["k"] == "par" for t in toks[i1:i2]) == 1
+    assert sum(t["k"] == "par" for t in toks[i2:i3]) == 1
+
+
+def test_a_forced_line_break_renders_as_a_break():
+    ctx = trim.Ctx(None)
+    toks = trim.Parser("one\\\\two", ctx).parse()
+    assert [t["k"] for t in toks] == ["r", "br", "r"]
+
+
+def test_two_insertions_at_one_point_render_as_two_closed_marks(paper: Path, review: Path):
+    props = review / "p.json"
+    props.write_text(json.dumps([
+        {"title": "first", "edits": [{"file": "appendix.tex", "after": "Appendix text is not counted.", "insert": " One."}]},
+        {"title": "second", "edits": [{"file": "appendix.tex", "after": "Appendix text is not counted.", "insert": " Two."}]},
+    ]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    toks = trim.render(trim.Review(review))["tokens"]
+    marks = [(t["e"], t["id"]) for t in toks if t["k"] == "mark"]
+    stack = []
+    for e, i in marks:
+        if e == "s":
+            stack.append(i)
+        else:
+            assert stack and stack.pop() == i
+    assert not stack and len(marks) == 4
+    for gid in ("P01", "P02"):
+        decide(review, gid, "accept")
+    apply(review)
+    assert "Appendix text is not counted. Two. One." in (paper / "appendix.tex").read_text() or \
+           "Appendix text is not counted. One. Two." in (paper / "appendix.tex").read_text()
+
+
+def test_a_proposal_over_exactly_an_applied_edit_hides_it_and_brings_it_back(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    (inner,) = load_edits(review)
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "same span", "edits": [{"file": "intro.tex", "old": "to organize", "new": "to grasp"}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    decide(review, "P01", "accept")
+    apply(review)
+    assert "to grasp" in (paper / "intro.tex").read_text()
+    assert load_edits(review)[inner]["inside"] == "P01"
+    decide(review, "P01", "reject")
+    apply(review)
+    e = load_edits(review)[inner]
+    assert e.get("inside") is None and (paper / "intro.tex").read_text()[e["start"]:e["end"]] == "to organize"
+
+
+@pytest.mark.skipif(not HAS_TEXCOUNT, reason="texcount not installed")
+def test_text_moved_into_an_uncounted_file_counts_as_a_cut(paper: Path, review: Path):
+    sent = "We used a very simple procedure that was quite effective in practice."
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "move", "category": "move", "edits": [
+        {"file": "method.tex", "old": sent + "\n", "new": ""},
+        {"file": "appendix.tex", "after": "Appendix text is not counted.", "insert": "\n" + sent},
+    ]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props)]) == 0
+    eds = load_edits(review)
+    assert eds["P01.1"]["words"] == -12 and eds["P01.1"]["counted"] is True
+    assert eds["P01.2"]["words"] == 0 and eds["P01.2"]["counted"] is False
+    decide(review, "P01", "accept")
+    st = trim.status(trim.Review(review), words_now=100)
+    assert st["projected"] == 88
+
+
+def test_fragment_runs_keep_structure_and_marks_carry_the_enclosing_style(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["spans two lines.", "spans lines."]])
+    doc = trim.render(trim.Review(review))
+    (eid,) = load_edits(review)
+    s = next(t for t in doc["tokens"] if t["k"] == "mark" and t["id"] == eid and t["e"] == "s")
+    assert "rev:rev" in s["s"]
+    ctx = trim.Ctx(None)
+    runs = trim.parse_fragment("\\section{New Part}\n\\begin{itemize}\n\\item one\n\\end{itemize}", ctx)
+    kinds = [t["k"] for t in runs]
+    assert "h" in kinds and "list" in kinds and "item" in kinds
+    assert next(t for t in runs if t["k"] == "h")["num"] == ""
+
+
+# ---------------------------------------------------------------------------------------------
+# the inbox: many targets in one gesture, clearing, and what apply marks as done
+# ---------------------------------------------------------------------------------------------
+def test_decide_takes_several_targets_and_clear_undoes_a_choice(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["One of the central aims", "A central aim"],
+                                          ["Authors describe", "Writers describe"]])
+    a, b = load_edits(review)
+    assert trim.main(["-d", str(review), "decide", a, b, "keep"]) == 0
+    st = trim.status(trim.Review(review), words_now=0)
+    assert st["groups"][a]["choice"] == "keep" and st["groups"][b]["choice"] == "keep"
+    assert trim.main(["-d", str(review), "decide", a, "clear"]) == 0
+    st = trim.status(trim.Review(review), words_now=0)
+    assert st["groups"][a]["choice"] is None and st["counts"]["applied"]["unreviewed"] == 1
+    assert trim.main(["-d", str(review), "decide", a, "accept"]) != 0      # wrong verb for an applied cut
+    assert not (review / ".inbox.lock").exists()
+
+
+def test_apply_marks_only_the_operations_it_read(paper: Path, review: Path, monkeypatch):
+    edit_intro_as_applied(paper, review, [[INTRO_SENT_OLD, INTRO_SENT_NEW]])
+    (eid,) = load_edits(review)
+    decide(review, eid, "revert")
+    real = trim._transition
+
+    def late_click(*a, **k):                     # a click that lands while apply is running
+        trim.main(["-d", str(review), "decide", eid, "keep"])
+        monkeypatch.setattr(trim, "_transition", real)
+        return real(*a, **k)
+
+    monkeypatch.setattr(trim, "_transition", late_click)
+    apply(review)
+    ops = trim.read_jsonl(review / "inbox.jsonl")
+    assert [o["status"] for o in ops] == ["applied", "pending"]
+    st = trim.status(trim.Review(review), words_now=0)
+    assert st["groups"][eid]["choice"] == "keep" and st["groups"][eid]["pending"] is True
+
+
+# ---------------------------------------------------------------------------------------------
+# found by the audit
+# ---------------------------------------------------------------------------------------------
+def test_a_stored_offset_is_trusted_only_with_its_context(paper: Path, review: Path):
+    method = paper / "method.tex"
+    base = "\\section{Method}\nWe ran it. Then we ran it again.\n"
+    method.write_text(base)
+    (review / "m.base.tex").write_text(base)
+    method.write_text(base.replace("ran it again.", "ran it."))
+    (review / "m.json").write_text(json.dumps([["ran it again.", "ran it."]]))
+    assert trim.main(["-d", str(review), "import-edits", "--file", "method.tex", "--edits", str(review / "m.json"),
+                      "--base-file", str(review / "m.base.tex"), "--no-words"]) == 0
+    (eid,) = load_edits(review)
+    text = method.read_text()
+    d = text.rindex("ran it.") - text.index("ran it.")
+    # a co-author adds exactly d characters above: the stored offset now holds the OTHER "ran it."
+    method.write_text("%" + "x" * (d - 2) + "\n" + text)
+    decide(review, eid, "revert")
+    apply(review)
+    assert method.read_text().endswith("We ran it. Then we ran it again.\n")
+
+
+def test_accepting_a_proposal_keeps_a_contained_cut_hidden_even_if_its_text_survives(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    (inner,) = load_edits(review)
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "shorter", "edits": [{"file": "intro.tex",
+        "old": "One of the central aims of a survey is to organize the work that came before it.",
+        "new": "One of the central aims of a survey is to organize it."}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    decide(review, "P01", "accept")
+    apply(review)
+    assert load_edits(review)[inner].get("inside") == "P01"
+    decide(review, "P01", "reject")
+    apply(review)
+    e = load_edits(review)[inner]
+    assert e.get("inside") is None and (paper / "intro.tex").read_text()[e["start"]:e["end"]] == "to organize"
+
+
+def test_rejecting_the_host_brings_the_inner_decision_back_into_the_projection(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    (inner,) = load_edits(review)
+    decide(review, inner, "revert")                      # decided, then hidden by the proposal below
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "cut", "edits": [{"file": "intro.tex",
+        "old": "One of the central aims of a survey is to organize the work that came before it.\n", "new": ""}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    rows = trim.read_jsonl(review / "edits.jsonl")
+    for r in rows:
+        r["words"] = -3 if r["id"] == inner else -15
+    trim.write_jsonl(review / "edits.jsonl", rows)
+    decide(review, "P01", "accept")
+    apply(review)
+    assert load_edits(review)[inner]["inside"] == "P01"
+    decide(review, "P01", "reject")
+    st = trim.status(trim.Review(review), words_now=100)
+    assert st["groups"][inner]["moot"] is None
+    assert st["projected"] == 100 + 15 + 3
+    apply(review)
+    assert "One of the central aims of a survey is to better organize the work" in (paper / "intro.tex").read_text()
+
+
+def test_render_includes_main_file_text_and_skips_the_author_block(review: Path):
+    toks = trim.render(trim.Review(review))["tokens"]
+    text = all_text(toks)
+    assert "Main-file text renders too." in text
+    assert "Secret" not in text
+    title = [t for t in toks if t["k"] == "h" and t["level"] == 0]
+    assert title and "A Fixture Paper about Widget" in "".join(r.get("v", "") for r in title[0]["runs"])
+    intro = next(t for t in toks if t["k"] == "r" and "central aims" in t["v"])
+    assert intro["file"] == "intro.tex" and intro["zone"] == "body"
+    app = next(t for t in toks if t["k"] == "r" and "Appendix text" in t["v"])
+    assert app["zone"] == "appendix"
+
+
+def test_edits_cannot_point_outside_the_paper(paper: Path, review: Path):
+    (paper.parent / "outside.tex").write_text("Do not touch me.\n")
+    for f in ("../outside.tex", str(paper.parent / "outside.tex"), "main.aux"):
+        props = review / "p.json"
+        props.write_text(json.dumps([{"title": "bad", "edits": [{"file": f, "old": "Do not touch me.", "new": ""}]}]))
+        assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) != 0
+
+
+def test_apply_keeps_file_mode_and_line_endings(paper: Path, review: Path):
+    intro = paper / "intro.tex"
+    base = intro.read_text().replace("\n", "\r\n")
+    (review / "crlf.base.tex").write_bytes(base.encode())
+    intro.write_bytes(base.replace("to better organize", "to organize").encode())
+    intro.chmod(0o644)
+    (review / "crlf.json").write_text(json.dumps([["to better organize", "to organize"]]))
+    assert trim.main(["-d", str(review), "import-edits", "--file", "intro.tex", "--edits", str(review / "crlf.json"),
+                      "--base-file", str(review / "crlf.base.tex"), "--no-words"]) == 0
+    (eid,) = load_edits(review)
+    before = intro.read_bytes()
+    assert b"\r\n" in before
+    decide(review, eid, "revert")
+    apply(review)
+    decide(review, eid, "keep")
+    apply(review)
+    assert intro.read_bytes() == before
+    assert intro.stat().st_mode & 0o777 == 0o644
+
+
+def test_importing_a_file_twice_is_refused(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    assert trim.main(["-d", str(review), "import-edits", "--file", "intro.tex", "--edits", str(review / "intro.edits.json"),
+                      "--base-file", str(review / "intro.base.tex"), "--no-words"]) != 0
+
+
+def test_import_diff_turns_a_git_change_into_reversible_cuts(paper: Path, review: Path):
+    import subprocess
+    git = lambda *a: subprocess.run(["git", *a], cwd=paper, check=True, capture_output=True)
+    git("init", "-q")
+    git("-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base")
+    intro = paper / "intro.tex"
+    original = intro.read_text()
+    intro.write_text(original.replace("to better organize", "to organize").replace("a second paragraph", "another paragraph"))
+    main = paper / "main.tex"
+    main.write_text(main.read_text().replace("\\documentclass{article}", "\\documentclass[11pt]{article}"))   # preamble: ignored
+    assert trim.main(["-d", str(review), "import-diff", "--base", "HEAD", "--no-words"]) == 0
+    eds = trim.read_jsonl(review / "edits.jsonl")
+    assert {e["file"] for e in eds} == {"intro.tex"} and len(eds) == 2
+    for e in eds:
+        decide(review, e["id"], "revert")
+    apply(review)
+    assert intro.read_text() == original
+
+
+
+# ---------------------------------------------------------------------------------------------
+# found by the follow-up audit
+# ---------------------------------------------------------------------------------------------
+def test_file_aliases_name_one_file(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    assert {e["file"] for e in load_edits(review).values()} == {"intro.tex"}
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "alias", "edits": [{"file": "./sub/../intro.tex", "old": "Authors describe", "new": "Writers describe"}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    assert {e["file"] for e in load_edits(review).values()} == {"intro.tex"}
+    assert trim.main(["-d", str(review), "import-edits", "--file", "./intro.tex", "--edits", str(review / "intro.edits.json"),
+                      "--base-file", str(review / "intro.base.tex"), "--no-words"]) != 0
+
+
+def test_a_hidden_edit_is_moot_until_its_host_returns_to_the_side_that_held_it(paper: Path, review: Path):
+    intro = paper / "intro.tex"
+    sent = "One of the central aims of a survey is to better organize the work that came before it."
+    s0 = intro.read_text().index(sent)
+    rows = [
+        {"id": "P01.1", "group": "P01", "kind": "proposed", "file": "intro.tex", "old": "ORIGINAL.", "new": sent,
+         "side": "new", "start": s0, "end": s0 + len(sent), "before": "", "after": "", "words": -5},
+        {"id": "A001", "group": "A001", "kind": "applied", "file": "intro.tex", "old": "x", "new": "y", "side": "new",
+         "start": None, "end": None, "inside": "P01", "host": "P01.1", "host_side": "new", "rel": 0, "words": -1},
+    ]
+    trim.write_jsonl(review / "edits.jsonl", rows)
+    (review / "groups.json").write_text(json.dumps([{"id": "P01", "kind": "proposed", "title": "t", "why": ""},
+                                                    {"id": "A001", "kind": "applied", "title": "", "why": ""}]))
+    decide(review, "A001", "revert")
+    decide(review, "P01", "reject")             # the host leaves the side that held A001: still hidden
+    st = trim.status(trim.Review(review), words_now=100)
+    assert st["groups"]["A001"]["moot"] == "P01"
+    decide(review, "P01", "accept")             # the host stays on that side: A001's own decision counts
+    st = trim.status(trim.Review(review), words_now=100)
+    assert st["groups"]["A001"]["moot"] is None
+
+
+def test_proposal_ids_must_be_plain(paper: Path, review: Path):
+    for bad in ("-x", "sec:5", "a b", "x\u0001y"):
+        props = review / "p.json"
+        props.write_text(json.dumps([{"id": bad, "title": "t", "edits": [{"file": "intro.tex", "old": "Authors describe", "new": "Writers describe"}]}]))
+        assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) != 0
+
+
+
+# ---------------------------------------------------------------------------------------------
+# found by the final audit
+# ---------------------------------------------------------------------------------------------
+@pytest.mark.skipif(not HAS_TEXCOUNT, reason="texcount not installed")
+def test_a_file_included_through_an_alias_still_counts(paper: Path, review: Path):
+    (paper / "sub").mkdir()
+    main = paper / "main.tex"
+    main.write_text(main.read_text().replace("\\input{intro}", "\\input{sub/../intro}"))
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "t", "edits": [{"file": "intro.tex", "old": "Authors describe", "new": "Writers describe and list"}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props)]) == 0
+    e = load_edits(review)["P01.1"]
+    assert e["counted"] is True and e["words"] == 2
+
+
+def test_a_numeric_proposal_id_is_refused(paper: Path, review: Path):
+    props = review / "p.json"
+    props.write_text(json.dumps([{"id": 1, "title": "t", "edits": [{"file": "intro.tex", "old": "Authors describe", "new": "Writers describe"}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) != 0
+
+
+# ---------------------------------------------------------------------------------------------
+# reconcile: git is the authority (Joseph, 2026-11-26)
+# ---------------------------------------------------------------------------------------------
+def _repo(paper: Path):
+    import subprocess
+    git = lambda *a: subprocess.run(["git", *a], cwd=paper, check=True, capture_output=True)
+    git("init", "-q")
+    git("-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base")
+    return git
+
+
+def test_reconcile_passes_when_the_records_reproduce_the_base(paper: Path, review: Path):
+    _repo(paper)
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    # The edits, reverse-applied, must give back exactly what git holds at HEAD.
+    assert trim.main(["-d", str(review), "reconcile", "--base", "HEAD"]) == 0
+
+
+def test_reconcile_fails_when_the_paper_moved_outside_the_review(paper: Path, review: Path):
+    _repo(paper)
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    # Someone edits the paper directly — an Overleaf pull, a hand fix. The
+    # records no longer account for the whole difference from the base.
+    intro = paper / "intro.tex"
+    intro.write_text(intro.read_text() + "\nA sentence nobody recorded.\n")
+    assert trim.main(["-d", str(review), "reconcile", "--base", "HEAD"]) != 0
+
+
+def test_reconcile_fails_against_the_wrong_base(paper: Path, review: Path):
+    git = _repo(paper)
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-aqm", "second")
+    # HEAD is now the trimmed text, so reverse-applying the cuts overshoots it.
+    assert trim.main(["-d", str(review), "reconcile", "--base", "HEAD"]) != 0
+
+
+def test_reconcile_ignores_cuts_the_author_reverted(paper: Path, review: Path):
+    _repo(paper)
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"],
+                                          ["a second paragraph", "another paragraph"]])
+    eds = sorted(load_edits(review))
+    decide(review, eds[0], "revert")
+    apply(review)
+    # One cut is back to base text, the other still trimmed. Both ways the
+    # records account for the whole difference from HEAD.
+    assert trim.main(["-d", str(review), "reconcile", "--base", "HEAD"]) == 0
+
+
+def test_reconcile_refuses_while_a_proposal_is_applied(paper: Path, review: Path):
+    _repo(paper)
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    props = review / "p.json"
+    props.write_text(json.dumps([{"title": "tighten", "edits": [
+        {"file": "intro.tex", "old": "Authors describe", "new": "Writers describe"}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    gid = next(e["group"] for e in load_edits(review).values() if e["kind"] == "proposed")
+    decide(review, gid, "accept")
+    apply(review)
+    # The proposal's text is in no revision of the base, so the check is not
+    # meaningful and must say so rather than report a confusing difference.
+    assert trim.main(["-d", str(review), "reconcile", "--base", "HEAD"]) != 0

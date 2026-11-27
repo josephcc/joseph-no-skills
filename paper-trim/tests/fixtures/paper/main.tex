@@ -1,0 +1,22 @@
+\documentclass{article}
+%TC:macro \rev [text]
+%TC:macro \pao [ignore]
+\newcommand{\sysname}{Widget}
+\newcommand{\cpt}[1]{\textsf{#1}}
+\newcommand{\pao}[1]{\textcolor{red}{#1}}
+\begin{document}
+\title{A Fixture Paper about \sysname{}}
+\ifanonymousbuild\else\input{authors}\fi
+\begin{abstract}
+    \input{abstract}
+\end{abstract}
+\maketitle
+Main-file text renders too.
+
+\input{intro}
+\input{method}
+%TC:ignore
+\appendix
+\input{appendix}
+%TC:endignore
+\end{document}

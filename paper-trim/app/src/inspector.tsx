@@ -1,0 +1,166 @@
+// The selected decision: what it changes, why, what it is worth, and the two buttons.
+import { Fragment, useMemo } from 'react';
+import { openInEditor } from './api';
+import { choicesFor } from './model';
+import { InlineTok } from './paper';
+import { chip } from './sidebar';
+import type { Doc, EditInfo, GroupState, Tok } from './types';
+import { atoms, wordDiff } from './worddiff';
+
+function Runs({ runs }: { runs: Tok[] }) {
+  if (!runs.length) return <span className="none">(nothing)</span>;
+  return (
+    <>
+      {runs.map((t, i) => (
+        <InlineTok key={i} t={t} />
+      ))}
+    </>
+  );
+}
+
+const fmt = (n: number | null | undefined) => (n == null ? '—' : n > 0 ? `+${n}` : String(n));
+
+// A rewrite read word by word: only what changed is marked, the rest is context. The whole
+// Was/Now texts stay below it.
+function Changed({ e }: { e: EditInfo }) {
+  const pieces = useMemo(
+    () => (e.old_runs.length && e.new_runs.length ? wordDiff(atoms(e.old_runs), atoms(e.new_runs)) : null),
+    [e],
+  );
+  if (!pieces || pieces.every((p) => p.kind === 'same')) return null;
+  return (
+    <div className="changed">
+      <span className="lbl">Changed</span>
+      <div className="txt">
+        {pieces.map((p, i) => (
+          <Fragment key={i}>
+            {i > 0 ? ' ' : ''}
+            <span className={`wd wd-${p.kind}`}>
+              {p.atoms.map((a, k) => (
+                <Fragment key={k}>
+                  {k > 0 ? ' ' : ''}
+                  {a.tok ? <InlineTok t={a.tok} /> : a.text}
+                </Fragment>
+              ))}
+            </span>
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EditBox({ e, multi }: { e: EditInfo; multi: boolean }) {
+  const insert = e.kind === 'proposed' && !e.old_runs.length;
+  return (
+    <div className="ebox">
+      <div className="ebox-head">
+        {multi && <span className="eid">{e.id}</span>}
+        <button className="link" onClick={() => void openInEditor(e.file, e.line ?? 1)} title="Open this line in your editor">
+          {e.file}:{e.line ?? '?'}
+        </button>
+        <span className="ewords">
+          {e.counted ? `${fmt(e.words)} words` : 'not counted'}
+        </span>
+      </div>
+      <Changed e={e} />
+      {!insert && (
+        <div className="was">
+          <span className="lbl">{e.kind === 'applied' ? 'Was' : 'Now'}</span>
+          <div className="txt">
+            <Runs runs={e.old_runs} />
+          </div>
+        </div>
+      )}
+      <div className="now">
+        <span className="lbl">{e.kind === 'applied' ? 'Now' : insert ? 'Insert' : 'Becomes'}</span>
+        <div className="txt">
+          <Runs runs={e.new_runs} />
+        </div>
+      </div>
+      {e.stale && <p className="warn">This edit's text is no longer in the paper where it was. Apply refuses to write it.</p>}
+    </div>
+  );
+}
+
+export function Inspector(props: {
+  doc: Doc;
+  gid: string | null;
+  g: GroupState | undefined;
+  section: string;
+  busy: boolean;
+  onDecide: (gid: string, choice: string) => void;
+  onNext: () => void;
+}) {
+  const { doc, gid, g, section, busy, onDecide, onNext } = props;
+  if (!gid || !g) {
+    return (
+      <aside className="inspector empty">
+        <p>Click any highlighted text in the paper, or a row on the left.</p>
+        <Keys />
+      </aside>
+    );
+  }
+  const info = doc.groups.find((x) => x.id === gid);
+  const eds = Object.values(doc.edits).filter((e) => e.group === gid);
+  const c = choicesFor(g.kind);
+  const ch = chip(g);
+  const yesLabel = g.kind === 'applied' ? 'Keep the cut' : 'Accept';
+  const noLabel = g.kind === 'applied' ? 'Revert' : 'Reject';
+  return (
+    <aside className="inspector">
+      <div className="ins-head">
+        <span className="gid">{gid}</span>
+        <span className={`chip ${ch.cls}`}>{ch.text}</span>
+        {info?.category && <span className="cat">{info.category}</span>}
+        <span className="gdelta" title="Words this decision removes from the counted text">
+          {fmt(g.words)} words
+        </span>
+      </div>
+      <div className="where">{section}</div>
+      {info?.title && <h2 className="ins-title">{info.title}</h2>}
+      {(info?.why || eds[0]?.why) && <p className="why">{info?.why || eds[0]?.why}</p>}
+      <div className="decide" role="group" aria-label="Decision">
+        <button
+          className={`btn yes ${g.choice === c.yes ? 'on' : ''}`}
+          disabled={busy || !!g.moot}
+          onClick={() => onDecide(gid, c.yes)}
+          title="y"
+        >
+          {yesLabel}
+        </button>
+        <button
+          className={`btn no ${g.choice === c.no ? 'on' : ''}`}
+          disabled={busy || !!g.moot}
+          onClick={() => onDecide(gid, c.no)}
+          title="x"
+        >
+          {noLabel}
+        </button>
+        {g.choice !== null && (
+          <button className="btn ghost" disabled={busy} onClick={() => onDecide(gid, 'clear')} title="u">
+            Undecide
+          </button>
+        )}
+        <button className="btn ghost" onClick={onNext} title="n">
+          Next to decide
+        </button>
+      </div>
+      {g.moot && <p className="note">This cut sits inside proposal {g.moot}, which removes the text around it, so its own decision does not matter while that proposal stands.</p>}
+      {g.pending && <p className="note">Decided but not yet written into the paper. Use “Write to paper” at the top.</p>}
+      {eds.map((e) => (
+        <EditBox key={e.id} e={e} multi={eds.length > 1} />
+      ))}
+      <Keys />
+    </aside>
+  );
+}
+
+function Keys() {
+  return (
+    <p className="keys">
+      <kbd>j</kbd>/<kbd>k</kbd> next/previous · <kbd>n</kbd> next to decide · <kbd>y</kbd> keep/accept and move on ·{' '}
+      <kbd>x</kbd> revert/reject and move on · <kbd>u</kbd> undo your last decision · <kbd>f</kbd> final view
+    </p>
+  );
+}

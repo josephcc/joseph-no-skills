@@ -1,0 +1,178 @@
+// The shapes `trim.py render --json` and `trim.py status --json` print. The page only reads
+// them; every number in them is computed by the script.
+
+export type Side = 'old' | 'new';
+export type Kind = 'applied' | 'proposed';
+export type Choice = 'keep' | 'revert' | 'accept' | 'reject' | null;
+
+interface Base {
+  file?: string;
+  zone?: string;
+  ln?: number;
+  s?: string[];
+}
+
+export interface RunTok extends Base {
+  k: 'r';
+  v: string;
+}
+export interface CiteTok extends Base {
+  k: 'cite';
+  n: string[];
+  keys: string[];
+}
+export interface RefTok extends Base {
+  k: 'ref';
+  v: string;
+  label: string;
+}
+export interface MathTok extends Base {
+  k: 'math';
+  v: string;
+  block?: boolean;
+}
+export interface UrlTok extends Base {
+  k: 'url';
+  v: string;
+}
+export interface FnTok extends Base {
+  k: 'fn';
+  n: number;
+  runs: Tok[];
+}
+export interface MarkTok extends Base {
+  k: 'mark';
+  e: 's' | 'e';
+  id: string;
+}
+export interface HeadTok extends Base {
+  k: 'h';
+  level: number;
+  num: string;
+  runs: Tok[];
+}
+export type Cell = Tok[];
+export type Row = Cell[];
+export type Table = Row[];
+export interface FigTok extends Base {
+  k: 'fig';
+  num: string;
+  label?: string | null;
+  images: string[];
+  caption: Tok[];
+  tables: Table[];
+}
+export interface TblTok extends Base {
+  k: 'tbl';
+  num: string;
+  label?: string | null;
+  caption: Tok[];
+  tables: Table[];
+}
+export interface PreTok extends Base {
+  k: 'pre';
+  v: string;
+}
+export interface ListTok extends Base {
+  k: 'list';
+  ordered: boolean;
+}
+export interface ItemTok extends Base {
+  k: 'item';
+  label: Tok[];
+}
+export interface BannerTok extends Base {
+  k: 'banner';
+  v: string;
+}
+export interface SimpleTok extends Base {
+  k: 'par' | '/list' | 'quote' | '/quote' | 'br';
+}
+
+export type Tok =
+  | RunTok
+  | CiteTok
+  | RefTok
+  | MathTok
+  | UrlTok
+  | FnTok
+  | MarkTok
+  | HeadTok
+  | FigTok
+  | TblTok
+  | PreTok
+  | ListTok
+  | ItemTok
+  | BannerTok
+  | SimpleTok;
+
+export interface EditInfo {
+  id: string;
+  group: string;
+  kind: Kind;
+  file: string;
+  side: Side;
+  why: string;
+  words: number | null;
+  counted: boolean;
+  inside: string | null;
+  line: number | null;
+  stale: boolean;
+  old_runs: Tok[];
+  new_runs: Tok[];
+}
+
+export interface GroupInfo {
+  id: string;
+  kind: Kind;
+  title: string;
+  why: string;
+  category?: string;
+  file?: string;
+}
+
+export interface Doc {
+  title: string;
+  budget: number | null;
+  paper: string;
+  files: string[];
+  tokens: Tok[];
+  edits: Record<string, EditInfo>;
+  groups: GroupInfo[];
+}
+
+export interface GroupState {
+  kind: Kind;
+  choice: Choice;
+  want: Side;
+  side: Side | null;
+  delta: number;
+  words: number;
+  moot: string | null;
+  stale: boolean;
+  note: string | null;
+  pending: boolean;
+}
+
+export interface State {
+  title: string;
+  budget: number | null;
+  words_now: number | null;
+  projected: number | null;
+  groups: Record<string, GroupState>;
+  counts: {
+    applied: { total: number; unreviewed: number; kept: number; reverted: number; hidden: number };
+    proposed: { total: number; undecided: number; accepted: number; rejected: number };
+  };
+  stale: string[];
+  pending: number;
+}
+
+export interface ApplyReport {
+  reverted: string[];
+  kept: string[];
+  accepted: string[];
+  rejected: string[];
+  skipped: string[];
+  files: string[];
+}
