@@ -2052,6 +2052,110 @@ def _amendments(ops: list[dict]) -> dict[str, str]:
     return out
 
 
+def cmd_note(args) -> int:
+    """note GROUP --text "..." — why the author decided what they decided.
+
+    Attached after the fact rather than asked for up front: saying why must
+    never stand between the author and the next decision. 211 decisions in one
+    evening only happens if deciding stays one keystroke.
+    """
+    rv = Review(args.dir)
+    if args.group not in {g["id"] for g in rv.groups()}:
+        print(f"no such group: {args.group}", file=sys.stderr)
+        return 1
+    with locked(rv.dir, INBOX_LOCK):
+        inbox = rv.inbox()
+        inbox.append({"id": _next_op_id(inbox), "at": now(), "by": args.by, "op": "note",
+                      "target": args.group, "args": {}, "note": args.text, "status": "applied"})
+        write_jsonl(rv.inbox_path, inbox)
+    return 0
+
+
+def history_rows(rv: Review) -> list[dict]:
+    """Every decision the author made, in the order they made it.
+
+    One row per `decide` operation, not per group: the point is the record of
+    what they did, including a mind changed later. The note is whatever was
+    current for that group at the end, since a note is attached afterwards.
+    """
+    inbox = rv.inbox()
+    notes: dict[str, str] = {}
+    for op in inbox:
+        if op.get("op") == "note" and op.get("note"):
+            notes[str(op.get("target"))] = op["note"]
+        elif op.get("op") == "decide" and op.get("note"):
+            notes[str(op.get("target"))] = op["note"]
+    groups = {g["id"]: g for g in rv.groups()}
+    by_group: dict[str, list[dict]] = {}
+    for e in rv.edits():
+        by_group.setdefault(e["group"], []).append(e)
+
+    rows = []
+    for op in inbox:
+        if op.get("op") != "decide":
+            continue
+        gid = str(op.get("target"))
+        g = groups.get(gid, {})
+        eds = by_group.get(gid, [])
+        rows.append({
+            "at": op.get("at"),
+            "op": op.get("id"),
+            "target": gid,
+            "kind": g.get("kind"),
+            "title": g.get("title") or "",
+            "why": g.get("why") or (eds[0].get("why") if eds else "") or "",
+            "choice": (op.get("args") or {}).get("choice"),
+            "note": notes.get(gid),
+            "file": eds[0]["file"] if eds else None,
+            "old": eds[0]["old"] if len(eds) == 1 else None,
+            "new": eds[0]["new"] if len(eds) == 1 else None,
+            "edits": len(eds),
+        })
+    return rows
+
+
+def cmd_history(args) -> int:
+    """The author's judgements, read back.
+
+    `--only revert,reject` is the view a later pass wants: where the author
+    overruled the agent, and why. Proposing the same cut again after it was
+    turned down is the thing this exists to prevent.
+    """
+    rv = Review(args.dir)
+    rows = history_rows(rv)
+    if args.only:
+        want = {c.strip() for c in args.only.split(",") if c.strip()}
+        rows = [r for r in rows if r["choice"] in want]
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False))
+        return 0
+    if not rows:
+        print("no decisions recorded yet")
+        return 0
+    # The raw choice first, because it is what the UI's buttons say and what
+    # anyone greps this file for; the gloss is for reading.
+    GLOSS = {"keep": "kept the cut", "revert": "put it back",
+             "accept": "accepted the proposal", "reject": "turned it down"}
+    for r in rows:
+        choice = r["choice"] or "?"
+        head = f"{(r['at'] or '')[:16]}  {r['target']:<8} {choice:<7} {GLOSS.get(choice, '')}".rstrip()
+        if r["title"]:
+            head += f"  — {r['title']}"
+        print(head)
+        if r["old"] is not None and r["new"] is not None:
+            print(f"    {r['old']!r}")
+            print(f"    → {r['new']!r}")
+        elif r["edits"] > 1:
+            print(f"    ({r['edits']} edits)")
+        if r["note"]:
+            print(f"    why: {r['note']}")
+    kept = sum(1 for r in rows if r["choice"] in ("keep", "accept"))
+    against = sum(1 for r in rows if r["choice"] in ("revert", "reject"))
+    with_why = sum(1 for r in rows if r["note"])
+    print(f"\n{len(rows)} decision(s): {kept} for, {against} against; {with_why} say why")
+    return 0
+
+
 def cmd_reconcile(args) -> int:
     """Check the records still account for exactly what git says changed.
 
@@ -2166,6 +2270,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-words", action="store_true")
     p.add_argument("--json", action="store_true")
     sub.add_parser("verify")
+    p = sub.add_parser("note", help="why the author decided what they decided")
+    p.add_argument("group"); p.add_argument("--text", required=True); p.add_argument("--by", default="user")
+    p = sub.add_parser("history", help="the author's judgements, in the order they made them")
+    p.add_argument("--only", default=None, help="choices to show, e.g. revert,reject")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("comment", help="ask the agent to revise a proposal")
     p.add_argument("group"); p.add_argument("--text", required=True); p.add_argument("--by", default="user")
     p = sub.add_parser("reply", help="answer a comment thread")
@@ -2196,6 +2305,7 @@ _COMMANDS = {
     "words": cmd_words, "render": cmd_render, "status": cmd_status, "decide": cmd_decide, "apply": cmd_apply,
     "verify": cmd_verify, "reconcile": cmd_reconcile, "amend": cmd_amend,
     "comment": cmd_comment, "reply": cmd_reply, "threads": cmd_threads,
+    "note": cmd_note, "history": cmd_history,
 }
 
 

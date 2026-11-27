@@ -909,3 +909,97 @@ def test_a_deferred_amendment_leaves_edits_untouched_until_it_can_run(paper: Pat
     assert load_edits(review)[eid]["new"] == before  # nothing rewritten while hidden
     op = next(o for o in trim.Review(review).inbox() if o["id"] == "op-9999")
     assert op["status"] == "pending"                 # still owed, not swallowed
+
+
+# ---------------------------------------------------------------------------------------------
+# the record of the author's judgements: notes on a decision, and `history`
+# ---------------------------------------------------------------------------------------------
+def note(review: Path, gid: str, text: str) -> int:
+    return trim.main(["-d", str(review), "note", gid, "--text", text])
+
+
+def test_a_note_records_why_after_the_decision_is_made(paper: Path, review: Path):
+    # Attached afterwards, not before: saying why must never stand between the
+    # author and the next decision.
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    assert note(review, eid, "the hedge was load-bearing") == 0
+    st = trim.status(trim.Review(review))
+    assert st["groups"][eid]["note"] == "the hedge was load-bearing"
+    assert st["groups"][eid]["choice"] == "revert"   # the decision is untouched
+
+
+def test_a_note_survives_apply(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    note(review, eid, "keep the hedge")
+    apply(review)
+    assert trim.status(trim.Review(review))["groups"][eid]["note"] == "keep the hedge"
+
+
+def test_a_later_note_replaces_an_earlier_one(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    note(review, eid, "first thought")
+    note(review, eid, "actually: the hedge was load-bearing")
+    assert trim.status(trim.Review(review))["groups"][eid]["note"] == "actually: the hedge was load-bearing"
+
+
+def test_note_refuses_a_group_that_is_not_there(paper: Path, review: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    assert note(review, "NOPE", "x") != 0
+
+
+def test_history_reads_the_judgements_back(paper: Path, review: Path, capsys):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"],
+                                          ["a second paragraph", "another paragraph"]])
+    a, b = sorted(load_edits(review))
+    decide(review, a, "keep")
+    decide(review, b, "revert")
+    note(review, b, "the rhythm needed the longer phrase")
+    capsys.readouterr()
+    assert trim.main(["-d", str(review), "history"]) == 0
+    out = capsys.readouterr().out
+    assert a in out and b in out
+    assert "keep" in out and "revert" in out
+    assert "the rhythm needed the longer phrase" in out
+    # the text that changed, so a decision can be read without the paper open
+    assert "to organize" in out
+
+
+def test_history_can_show_only_the_disagreements(paper: Path, review: Path, capsys):
+    # What a later pass actually needs: where the author overruled the agent.
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"],
+                                          ["a second paragraph", "another paragraph"]])
+    a, b = sorted(load_edits(review))
+    decide(review, a, "keep")
+    decide(review, b, "revert")
+    capsys.readouterr()
+    trim.main(["-d", str(review), "history", "--only", "revert,reject"])
+    out = capsys.readouterr().out
+    assert b in out and a not in out
+
+
+def test_history_json_is_machine_readable(paper: Path, review: Path, capsys):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    note(review, eid, "keep the hedge")
+    capsys.readouterr()
+    trim.main(["-d", str(review), "history", "--json"])
+    rows = json.loads(capsys.readouterr().out)
+    assert rows[0]["target"] == eid
+    assert rows[0]["choice"] == "revert"
+    assert rows[0]["note"] == "keep the hedge"
+    assert rows[0]["old"] == "to better organize"
+    assert rows[0]["new"] == "to organize"
+
+
+def test_history_is_quiet_when_nothing_has_been_decided(paper: Path, review: Path, capsys):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    capsys.readouterr()
+    assert trim.main(["-d", str(review), "history"]) == 0
+    assert "no decisions" in capsys.readouterr().out.lower()

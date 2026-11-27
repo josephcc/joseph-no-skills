@@ -903,3 +903,15 @@ kbd {
 .cols.no-side { grid-template-columns: minmax(0, 1fr) 380px; }
 .cols.no-side .sidebar { display: none; }
 .agent-err { font-size: 11px; color: #b42318; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Why the author overruled the agent — only on a revert or a reject */
+.why-box { margin: 8px 0 2px; padding: 8px 10px; background: #fbfdfd; border: 1px solid #e2e8ea; border-radius: 8px; }
+.why-saved { margin: 0 0 6px; font-size: 12px; line-height: 1.5; color: #22303a; }
+.why-label { display: block; font-size: 11px; color: #5b6b73; margin-bottom: 4px; }
+.why-label .opt { color: #93a1a8; }
+.why-row { display: flex; gap: 6px; }
+.why-input {
+  flex: 1; min-width: 0; padding: 4px 7px; font: 12px/1.5 inherit; color: #11181c;
+  background: #fff; border: 1px solid #c7d0d6; border-radius: 6px;
+}
+.why-input:focus { outline: 2px solid #3b82f6; outline-offset: -1px; border-color: #3b82f6; }

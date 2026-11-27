@@ -311,6 +311,25 @@ async function runServer() {
       .catch(fail(res));
   });
 
+  // Why the author decided what they decided. Posted AFTER the decision, so
+  // saying why never stands between them and the next one.
+  app.post('/api/note', (req, res) => {
+    const dir = need(req, res, 'body');
+    if (!dir) return;
+    const group = String(req.body?.group ?? '');
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(group))
+      return res.status(400).json({ error: 'group must be a group id' });
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text) return res.status(400).json({ error: 'a note needs text' });
+    if (text.length > 2000) return res.status(400).json({ error: 'note is too long' });
+    runTrim(dir, ['note', `--text=${text}`, '--', group], { json: false })
+      .then(() => {
+        stateCache.delete(dir);
+        res.json({ ok: true });
+      })
+      .catch(fail(res));
+  });
+
   app.post('/api/apply', (req, res) => {
     const dir = need(req, res, 'body');
     if (!dir) return;

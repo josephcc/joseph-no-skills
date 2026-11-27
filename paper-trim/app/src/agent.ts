@@ -133,6 +133,8 @@ export function instructionsFor(dir: string): string {
     `Every data command is \`${t} <command>\`; write it out in full each time.`,
     'The author decides what goes. You cut and propose; they keep, revert, accept, reject, or replace your wording with their own.',
     '',
+    `BEFORE you propose anything, read \`${t} history --only revert,reject\`. That is every cut they overruled, with their reason where they gave one. Proposing again what they already turned down is the main way this wastes their time — and their reasons generalise, so treat them as rules for the whole pass, not notes about one sentence.`,
+    '',
     'When they leave a comment on a proposal, that is a thread waiting on you:',
     `1. \`${t} threads\` — read what they asked for.`,
     `2. Revise. If the proposal is still undecided, \`${t} propose --json <file>\` a replacement after rejecting the old one. If it was already accepted and written into the paper, REJECT IT FIRST (\`${t} decide <gid> reject\` then \`${t} apply\`) so the paper goes back to what it said, and only then propose the new wording. Never rewrite accepted text in place.`,

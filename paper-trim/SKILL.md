@@ -86,6 +86,25 @@ Two ways, both checked:
 Word deltas come from `texcount` with the paper's `%TC:` directives. A file the paper's own count
 never reads (an appendix inside `%TC:ignore`) counts zero, so text moved there is a saving.
 
+## 2b. Read what the author already decided
+
+```bash
+python3 $T -d R history                       # every decision, in the order it was made
+python3 $T -d R history --only revert,reject  # just where they overruled you
+python3 $T -d R history --json                # the same, for a script
+```
+
+**Do this before proposing anything.** `--only revert,reject` is the record of
+their judgement: the cut, the wording you had, and their reason where they gave
+one. Proposing again what they have already turned down is the main way a
+second pass wastes their time, and their reasons generalise — "the hedge was
+load-bearing" is a rule about hedges, not a note about one sentence.
+
+The author attaches a reason from the viewer after a revert or a reject (it is
+optional, and never stands between them and the next decision), or you can
+write one with `note GROUP --text "..."`. The decision itself is in
+`inbox.jsonl`, append-only, so a mind changed later is in the record too.
+
 ## 3. Propose further cuts
 
 Write proposals as JSON and load them with `python3 $T -d R propose --json proposals.json`:

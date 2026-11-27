@@ -111,3 +111,16 @@ describe('instructions', () => {
     expect(text).toContain('trim.py apply is the only thing that writes the paper');
   });
 });
+
+describe('the record of the author judgements reaches the next pass', () => {
+  const text = instructionsFor('/some/review');
+
+  test('the agent is told to read it before proposing', () => {
+    expect(text).toContain('history --only revert,reject');
+    expect(text).toMatch(/BEFORE you propose/);
+  });
+
+  test('and told the reasons generalise, not that they are per-sentence notes', () => {
+    expect(text).toContain('rules for the whole pass');
+  });
+});

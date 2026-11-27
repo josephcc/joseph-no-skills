@@ -157,6 +157,57 @@ function Threads({ threads, gid, busy, onComment }: {
   );
 }
 
+/**
+ * Why the author overruled the agent. Offered only on a revert or a reject —
+ * the decisions where their judgement differed — and never in the way: the
+ * decision is already made and recorded by the time this appears.
+ *
+ * It is what a later trimming pass reads, so the agent does not propose the
+ * same cut that was just turned down.
+ */
+function Why({ gid, g, busy, onNote }: {
+  gid: string;
+  g: GroupState;
+  busy: boolean;
+  onNote: (gid: string, text: string) => void;
+}) {
+  const [text, setText] = useState('');
+  useEffect(() => setText(''), [gid, g.note]);
+  if (g.choice !== 'revert' && g.choice !== 'reject') return null;
+  const verb = g.choice === 'revert' ? 'put it back' : 'turned it down';
+  return (
+    <div className="why-box">
+      {g.note ? (
+        <p className="why-saved">
+          <span className="lbl">Why</span> {g.note}
+        </p>
+      ) : null}
+      <label className="why-label" htmlFor={`why-${gid}`}>
+        {g.note ? 'Say it differently' : `Why you ${verb}`} <span className="opt">optional</span>
+      </label>
+      <div className="why-row">
+        <input
+          id={`why-${gid}`}
+          className="why-input"
+          value={text}
+          placeholder="so a later pass does not propose it again"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && text.trim()) {
+              onNote(gid, text.trim());
+              setText('');
+            }
+            e.stopPropagation();   // j/k/y/x are page shortcuts; not while typing
+          }}
+        />
+        <button className="btn ghost" disabled={busy || !text.trim()} onClick={() => { onNote(gid, text.trim()); setText(''); }}>
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function EditBox({ e, multi, busy, onAmend }: { e: EditInfo; multi: boolean; busy: boolean; onAmend: (edit: string, text: string) => void }) {
   const insert = e.kind === 'proposed' && !e.old_runs.length;
   return (
@@ -200,9 +251,10 @@ export function Inspector(props: {
   onDecide: (gid: string, choice: string) => void;
   onAmend: (edit: string, text: string) => void;
   onComment: (gid: string, text: string) => void;
+  onNote: (gid: string, text: string) => void;
   onNext: () => void;
 }) {
-  const { doc, gid, g, section, busy, onDecide, onAmend, onComment, onNext } = props;
+  const { doc, gid, g, section, busy, onDecide, onAmend, onComment, onNote, onNext } = props;
   if (!gid || !g) {
     return (
       <aside className="inspector empty">
@@ -256,6 +308,7 @@ export function Inspector(props: {
           Next to decide
         </button>
       </div>
+      <Why gid={gid} g={g} busy={busy} onNote={onNote} />
       {g.moot && <p className="note">This cut sits inside proposal {g.moot}, which removes the text around it, so its own decision does not matter while that proposal stands.</p>}
       {g.pending && <p className="note">Decided but not yet written into the paper. Use “Write to paper” at the top.</p>}
       {g.kind === 'proposed' && (
