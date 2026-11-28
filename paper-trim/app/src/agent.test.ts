@@ -135,6 +135,7 @@ describe('asking again', () => {
   test('it is told reconsidering is refused by default and capped', () => {
     expect(text).toContain('"reconsider": true');
     expect(text).toMatch(/what CHANGED since/);
-    expect(text).toMatch(/at most 3 in a pass/i);
+    expect(text).toMatch(/8% of what the round proposes/);
+    expect(text).toMatch(/across the whole round, not one call/);
   });
 });

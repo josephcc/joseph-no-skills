@@ -1069,35 +1069,89 @@ def test_a_renegotiation_is_allowed_and_carries_the_old_verdict(paper: Path, rev
     apply(review)
     d = round_two(paper, review, tmp_path)
 
-    props = d / "p.json"
-    props.write_text(json.dumps([{"title": "ask again", "reconsider": True,
-                                  "why": "we are 400 words over and this is the least costly",
-                                  "edits": [{"file": "intro.tex", "old": original, "new": "to organize"}]}]))
-    assert trim.main(["-d", str(d), "propose", "--json", str(props), "--no-words"]) == 0
+    # Enough genuinely new cuts to stay under the 8% rate.
+    again = {"title": "ask again", "reconsider": True,
+             "why": "we are 400 words over and this is the least costly",
+             "edits": [{"file": "intro.tex", "old": original, "new": "to organize"}]}
+    assert _propose(d, [again, *_fresh(paper, 12)]) == 0
     g = next(g for g in trim.Review(d).groups() if g["kind"] == "proposed")
     assert g["reconsiders"]["choice"] == "revert"
     assert g["reconsiders"]["note"] == "the hedge was load-bearing"
     assert g["reconsiders"]["target"] == eid
 
 
-def test_renegotiation_is_capped_so_a_pass_cannot_relitigate_everything(paper: Path, review: Path, tmp_path: Path, capsys):
-    pairs = [["to better organize", "to organize"], ["a second paragraph", "another paragraph"],
-             ["Authors describe", "Writers describe"], ["came before it", "preceded it"]]
+def _settled(paper: Path, review: Path, pairs: list[list[str]]) -> None:
+    """Make a round-1 decision against every pair, so each span is defended."""
     edit_intro_as_applied(paper, review, pairs)
     for eid in load_edits(review):
         decide(review, eid, "revert")
     apply(review)
-    d = round_two(paper, review, tmp_path)
 
-    props = d / "p.json"
-    props.write_text(json.dumps([
-        {"title": f"again {i}", "reconsider": True, "why": "over budget",
-         "edits": [{"file": "intro.tex", "old": o, "new": n}]}
-        for i, (o, n) in enumerate(pairs)
-    ]))
+
+def _propose(d: Path, specs: list[dict], name: str = "p.json") -> int:
+    f = d / name
+    f.write_text(json.dumps(specs))
+    return trim.main(["-d", str(d), "propose", "--json", str(f), "--no-words"])
+
+
+_filler_used = 0
+
+
+def _fresh(paper: Path, n: int) -> list[dict]:
+    """n proposals that touch nothing previously decided.
+
+    Written into the paper first, because `propose` only accepts a span that
+    is actually live and unique in the file.
+    """
+    global _filler_used
+    m = paper / "method.tex"
+    lines, specs = [], []
+    for i in range(_filler_used, _filler_used + n):
+        lines.append(f"Filler sentence {i} concerning widgets and their uses.")
+        specs.append({"title": f"fresh {i}", "edits": [
+            {"file": "method.tex", "old": f"sentence {i} concerning widgets", "new": f"sentence {i}"}]})
+    _filler_used += n
+    m.write_text(m.read_text() + "\n" + "\n".join(lines) + "\n")
+    return specs
+
+
+def test_the_reconsider_limit_is_a_rate_not_a_count(paper: Path, review: Path, tmp_path: Path, capsys):
+    # 8% of everything proposed: a pass over a whole paper may reopen more
+    # than a pass over one section, because it is proposing more.
+    _settled(paper, review, [["to better organize", "to organize"]])
+    d = round_two(paper, review, tmp_path)
+    again = {"title": "ask again", "reconsider": True, "why": "over budget",
+             "edits": [{"file": "intro.tex", "old": "to better organize", "new": "to organize"}]}
+
+    # 1 reconsider among 12 proposals is 8.3% — over the line.
     capsys.readouterr()
-    assert trim.main(["-d", str(d), "propose", "--json", str(props), "--no-words"]) != 0
-    assert "moderation" in capsys.readouterr().err.lower()
+    assert _propose(d, [again, *_fresh(paper, 11)]) != 0
+    err = capsys.readouterr().err
+    assert "8%" in err
+
+
+def test_a_big_enough_pass_earns_its_reconsider(paper: Path, review: Path, tmp_path: Path):
+    _settled(paper, review, [["to better organize", "to organize"]])
+    d = round_two(paper, review, tmp_path)
+    again = {"title": "ask again", "reconsider": True, "why": "over budget",
+             "edits": [{"file": "intro.tex", "old": "to better organize", "new": "to organize"}]}
+    # 1 of 13 is 7.7% — under the line.
+    assert _propose(d, [again, *_fresh(paper, 12)]) == 0
+
+
+def test_the_rate_counts_the_whole_round_not_one_call(paper: Path, review: Path, tmp_path: Path, capsys):
+    # Otherwise the limit is bypassed by proposing one reconsider at a time.
+    _settled(paper, review, [["to better organize", "to organize"],
+                             ["a second paragraph", "another paragraph"]])
+    d = round_two(paper, review, tmp_path)
+    a = {"title": "again a", "reconsider": True, "why": "over budget",
+         "edits": [{"file": "intro.tex", "old": "to better organize", "new": "to organize"}]}
+    b = {"title": "again b", "reconsider": True, "why": "over budget",
+         "edits": [{"file": "intro.tex", "old": "a second paragraph", "new": "another paragraph"}]}
+    assert _propose(d, [a, *_fresh(paper, 12)], "p1.json") == 0        # 1 of 13, fine
+    capsys.readouterr()
+    assert _propose(d, [b], "p2.json") != 0                      # would be 2 of 14
+    assert "8%" in capsys.readouterr().err
 
 
 def test_a_fresh_cut_elsewhere_is_unaffected(paper: Path, review: Path, tmp_path: Path):

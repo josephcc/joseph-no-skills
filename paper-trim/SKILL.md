@@ -135,10 +135,16 @@ with a `"why"` saying **what changed since**:
   "edits": [{"file": "100-intro.tex", "old": "<exact live text>", "new": ""}]}]
 ```
 
-`propose` refuses a reconsider with no `why`, and refuses more than **three in
-one pass**. That cap is the point: reopening everything is the first pass
-again, and it teaches the author their decisions do not stick. Spend it on the
-strongest few.
+`propose` refuses a reconsider with no `why`, and holds reconsiders to **8% of
+what the round proposes** — a rate, not a count, so a pass over a whole paper
+may fairly revisit more than a pass over one section. It is counted over the
+WHOLE round, not one `propose` call, or the limit is dodged by proposing one
+reconsider at a time. Roughly: 13 proposals carry 1, 25 carry 2, 200 carry 16.
+
+The rate is the point: reopening everything is the first pass again, and it
+teaches the author their decisions do not stick. If a pass is too small to
+carry the reconsider you want, that is the rule working — bring more genuinely
+new cuts, or let it go.
 
 The viewer shows such a proposal as **"Asked again"** — an amber banner naming
 the round they settled it in and quoting their own reason back, and an `again`

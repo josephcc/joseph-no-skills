@@ -6,6 +6,9 @@
 import type { State, Thread } from './types';
 
 export const TRIM = 'python3 ~/.claude/skills/paper-trim/scripts/trim.py -d';
+/** Share of a round's proposals that may reopen a settled decision. Mirrors RECONSIDER_RATE in trim.py. */
+export const RECONSIDER_RATE = 0.08;
+
 export const PAGE_TOOLS = ['get_state', 'list_threads', 'open_group'] as const;
 
 /**
@@ -134,7 +137,7 @@ export function instructionsFor(dir: string): string {
     'The author decides what goes. You cut and propose; they keep, revert, accept, reject, or replace your wording with their own.',
     '',
     `BEFORE you propose anything, read \`${t} history --chain --only revert,reject\`. That is every cut they overruled, with their reason where they gave one. Proposing again what they already turned down is the main way this wastes their time — and their reasons generalise, so treat them as rules for the whole pass, not notes about one sentence.`,
-    `propose REFUSES a cut to text they restored or refused before. If you genuinely should ask again, set "reconsider": true with a "why" saying what CHANGED since — not why you still like the cut. At most ${3} in a pass; spend them on the strongest few. The viewer shows these as "Asked again", with their own earlier reason beside them.`,
+    `propose REFUSES a cut to text they restored or refused before. If you genuinely should ask again, set "reconsider": true with a "why" saying what CHANGED since — not why you still like the cut. No more than ${Math.round(RECONSIDER_RATE * 100)}% of what the round proposes may be a reconsider — counted across the whole round, not one call — so a small pass carries none and a pass over the whole paper carries more. Spend them on the strongest few. The viewer shows these as "Asked again", with their own earlier reason beside them.`,
     '',
     'When they leave a comment on a proposal, that is a thread waiting on you:',
     `1. \`${t} threads\` — read what they asked for.`,

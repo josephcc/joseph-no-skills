@@ -1780,10 +1780,12 @@ def cmd_import_diff(args) -> int:
     return 0
 
 
-# How many previously-settled spans one pass may reopen. The author asked for
-# renegotiation "in moderation": a pass that relitigates everything is just the
-# first pass again, and it teaches them their decisions do not stick.
-RECONSIDER_MAX = 3
+# What share of a round's proposals may reopen something the author already
+# settled. A rate, not a count (Joseph, 2026-11-28): a pass over a whole paper
+# proposes far more than a pass over one section, and may fairly revisit more.
+# Counted over the WHOLE round, not one `propose` call, or the limit is dodged
+# by proposing one reconsider at a time.
+RECONSIDER_RATE = 0.08
 
 
 def cmd_propose(args) -> int:
@@ -1791,7 +1793,6 @@ def cmd_propose(args) -> int:
     specs = json.loads(Path(args.json).read_text(encoding="utf-8"))
     edits, groups = rv.edits(), rv.groups()
     prior = prior_verdicts(rv)
-    reopened = 0
     texts, _ = _locate_all(rv, edits)
     taken = {e["id"] for e in edits} | {g["id"] for g in groups}
     added = []
@@ -1837,12 +1838,6 @@ def cmd_propose(args) -> int:
                     print(f"{gid}: a reconsider needs a \"why\" — the author is being asked to "
                           "change their mind, so say what changed since.", file=sys.stderr)
                     return 1
-                reopened += 1
-                if reopened > RECONSIDER_MAX:
-                    print(f"{gid}: more than {RECONSIDER_MAX} reconsiders in one pass. The author "
-                          "asked for this in moderation; reopening everything is the first pass "
-                          "again. Keep the strongest few.", file=sys.stderr)
-                    return 1
                 spec.setdefault("_reconsiders", was)
             for x in edits + rows:
                 if x["file"] != rel or x.get("start") is None:
@@ -1867,6 +1862,20 @@ def cmd_propose(args) -> int:
             row["reconsiders"] = spec["_reconsiders"]
         groups.append(row)
         added += [r["id"] for r in rows]
+    # The rate, over every proposal this round holds — including the ones added
+    # by earlier calls. Checked before anything is written, so a refusal leaves
+    # the review exactly as it was.
+    props = [g for g in groups if g["kind"] == "proposed"]
+    again = [g for g in props if g.get("reconsiders")]
+    allowed = int(len(props) * RECONSIDER_RATE)
+    if len(again) > allowed:
+        need = -(-len(again) // RECONSIDER_RATE) if RECONSIDER_RATE else 0
+        print(f"{len(again)} of {len(props)} proposals reopen a settled decision "
+              f"({len(again) / len(props):.0%}); the limit is {RECONSIDER_RATE:.0%} of what a round "
+              f"proposes. This round allows {allowed}. Either keep the strongest "
+              f"{allowed if allowed else 'none'}, or bring more genuinely new cuts — "
+              f"{int(need)} proposals would carry {len(again)}.", file=sys.stderr)
+        return 1
     if not args.no_words:
         compute_words(rv, edits, set(added))
     write_jsonl(rv.edits_path, edits)
