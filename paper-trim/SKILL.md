@@ -16,6 +16,16 @@ The work lives in a **review folder** (`review.json`, `edits.jsonl`, `groups.jso
 data files. The viewer (`app/server.mjs`) reads them, and each click runs `trim.py decide`,
 which appends one operation to `inbox.jsonl`.
 
+## The model, in one paragraph
+
+An **edit** is two texts at one anchor, `old` and `new`, and `side` says which one is in the file
+right now. A **group** is one decision, made of one or more edits. An **applied** group is a cut
+already made (a trim pass). It starts on `new`, and the author **keeps** or **reverts** it. A
+**proposed** group is a cut you suggest. It starts on `old`, and the author **accepts** or
+**rejects** it. A decision only chooses a side, so every decision can be undone, including after
+`apply` has written it. The latest decision per group wins. An applied edit inside an accepted
+proposal is hidden with it (`inside`), and comes back when the proposal is rejected.
+
 ## Git is the record of what changed
 
 **Never describe a change from recollection of having made it.** What a pass intended and what
@@ -47,16 +57,6 @@ exploring existing ideas from the literature **and**" → "move from exploring i
 literature **to**" leaves ungrammatical text. Hence `import-diff --base <rev>`, which makes one
 edit per word-level change, is the fallback for when no intent list exists — never the default.
 
-## The model, in one paragraph
-
-An **edit** is two texts at one anchor, `old` and `new`, and `side` says which one is in the file
-right now. A **group** is one decision, made of one or more edits. An **applied** group is a cut
-already made (a trim pass). It starts on `new`, and the author **keeps** or **reverts** it. A
-**proposed** group is a cut you suggest. It starts on `old`, and the author **accepts** or
-**rejects** it. A decision only chooses a side, so every decision can be undone, including after
-`apply` has written it. The latest decision per group wins. An applied edit inside an accepted
-proposal is hidden with it (`inside`), and comes back when the proposal is rejected.
-
 ## 1. Set up a review folder
 
 ```bash
@@ -86,7 +86,7 @@ Two ways, both checked:
 Word deltas come from `texcount` with the paper's `%TC:` directives. A file the paper's own count
 never reads (an appendix inside `%TC:ignore`) counts zero, so text moved there is a saving.
 
-## 2a. A later round links to the one before it
+## 3. A later round links to the one before it
 
 ```bash
 python3 $T -d R2 init --paper <paper> --budget 12000 --title "trim 2" --previous R1
@@ -97,7 +97,7 @@ mixing new proposals into them makes the list unreadable. `--previous` is what
 carries the author's judgement forward — without it the next pass starts blind
 and will propose what they already turned down.
 
-## 2b. Read what the author already decided
+## 4. Read what the author already decided
 
 ```bash
 python3 $T -d R history                       # every decision, in the order it was made
@@ -150,7 +150,7 @@ The viewer shows such a proposal as **"Asked again"** — an amber banner naming
 the round they settled it in and quoting their own reason back, and an `again`
 chip on its row in the list. They never meet it as if it were new.
 
-## 3. Propose further cuts
+## 5. Propose further cuts
 
 Write proposals as JSON and load them with `python3 $T -d R propose --json proposals.json`:
 
@@ -177,7 +177,7 @@ Write proposals as JSON and load them with `python3 $T -d R propose --json propo
 - `why` is one or two sentences: what the paper loses, and what elsewhere depends on it.
 - Order proposals as they appear in the paper. Offer more than the gap, so the author can choose.
 
-## 4. Open the viewer
+## 6. Open the viewer
 
 ```bash
 node ~/.claude/skills/paper-trim/app/server.mjs <review-folder>
@@ -194,7 +194,16 @@ folder (`--status`, `--stop`). Tell the author:
   right shows a rewrite word by word above its full before and after;
 - **Write to paper** runs `apply` on the `.tex` files. Nothing reaches the paper before that.
 
-## 5. After they decide
+**Agent** in the header (with a count when threads are open) opens a panel
+carrying **your own local Claude**, connected through this repo's
+webmcp-bridge, with three tools on the page: `get_state` (budget, counts, open
+threads, what is selected), `list_threads` (the comments waiting on you) and
+`open_group` (scroll the author to one decision). So the author can answer a
+proposal by talking to you in the page rather than switching to a terminal. If
+the panel says the page is waiting to be approved, the daemon opened a tab
+asking; it connects by itself once they allow it there.
+
+## 7. After they decide, and what they say back
 
 ```bash
 python3 $T -d R status              # counts, decisions, words now and projected
@@ -203,6 +212,37 @@ python3 $T -d R apply               # the page's "Write to paper" does the same
 python3 $T -d R verify              # edits whose text changed outside the review
 python3 $T -d R reconcile --base X  # do the records still match what git says changed?
 ```
+
+The author does not only keep and revert. Three things come back at you, and
+the review is only as good as your answers to them.
+
+**They reword a cut.** "Use my wording…" on any edit replaces what your cut
+says with their own text — raw LaTeX, because a span can carry `\cite` and
+`\ref`. It is not a third option on the side: their wording *becomes* the
+edit's new side, so it stays one decision and reverting still restores the
+paper's original rather than their amendment. Your text is kept in `new_was`,
+which is how `history` can still show what you proposed against what they
+wrote. `amend EDIT --text "..."` does the same from the shell. An edit hidden
+inside an accepted proposal cannot be amended until that proposal is rejected —
+its text is not in the paper to change.
+
+**They comment on a proposal**, and that is a thread waiting on you:
+
+```bash
+python3 $T -d R threads                                  # what they asked for
+python3 $T -d R reply <thread-id> --text "..." --resolve # what you did about it
+```
+
+Read `threads` whenever you come back to a review. A comment changes no text,
+so `apply` deliberately leaves it open — it is owed an answer, not a decision.
+Revising a proposal that is **already accepted and written into the paper is a
+reject-and-re-propose**: reject it, `apply` so the paper goes back to what it
+said, and only then propose the new wording. Never rewrite accepted text in
+place; the author agreed to the words they read, not to whatever replaced them.
+Resolve the thread only once the new proposal exists, and name it in the reply.
+
+**They say why**, after a revert or a reject — see §4; those notes are what a
+later round reads.
 
 `verify` and `reconcile` answer different questions. `verify` asks whether each edit can still
 be found where it says it is. `reconcile` asks whether the records, taken together, account for
