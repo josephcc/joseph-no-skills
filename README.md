@@ -3,7 +3,7 @@
 > Personal [Claude Code](https://claude.com/claude-code) skills, each built to kill a specific bit
 > of friction in how I actually work with coding agents.
 
-Five skills today, in a layout that lets me drop in more. Each top-level directory is one
+Six skills today, in a layout that lets me drop in more. Each top-level directory is one
 self-contained skill; install once and Claude Code auto-loads them in any repo.
 
 | Skill | One-liner |
@@ -13,6 +13,7 @@ self-contained skill; install once and Claude Code auto-loads them in any repo.
 | [**`write-like-joseph`**](#-write-like-joseph--paper-prose-in-my-voice-not-an-llms) | Draft and revise academic-paper sections in my writing voice, grounded in section-by-section examples from my published papers (the examples themselves are local-only, not in the repo). |
 | [**`watch-recording`**](#-watch-recording--read-an-hour-long-meeting-you-cant-load) | "Watch" a recording that is far too large to load — read its transcript, and open only the handful of timestamp-named frames where the screen is the point. |
 | [**`thematic-analysis`**](#-thematic-analysis--braun--clarke-coding-with-the-books-kept) | Code interview transcripts the Braun & Clarke way, interview by interview, in a local review workbench: dispute a coding on the transcript, restructure the codebook by dragging, read coverage as a map, sort themes on a board, pick quotes against a live attribution spread. Every quote is copied from the transcript by script and re-verified, and coverage is computed, not estimated. |
+| [**`paper-trim`**](#-paper-trim--cut-a-paper-to-its-word-limit-and-judge-every-cut-in-the-paper) | Review every cut made to a LaTeX paper, and every further cut proposed, in a viewer that renders the whole paper with each change marked in place. Keep or revert, accept or reject, with a texcount meter against the limit; every decision stays reversible. |
 
 ---
 
@@ -270,3 +271,31 @@ parts of into your repo's `CLAUDE.md`.
 ## License
 
 [Apache-2.0](LICENSE) © 2026 Joseph Chang
+
+---
+
+## ✂️ `paper-trim` — cut a paper to its word limit, and judge every cut in the paper
+
+**Why I built it.** Getting a paper under a word limit with an agent means hundreds of small cuts
+and a dozen hard ones. Reading them as fragments in a chat, I could not tell which cuts hurt a
+sentence and which hard cuts the paper could afford. I wanted to read the paper itself, with every
+change marked where it sits, and decide each one there.
+
+So `paper-trim` keeps a review folder beside the paper. A trim pass the agent already made is
+imported as *cuts to keep or revert*, and harder cuts it proposes come in as *proposals to accept
+or reject* (including moves into an uncounted appendix). A local viewer renders the whole paper
+from the LaTeX, the appendix too, and marks each change in place. A meter counts with `texcount`
+the way the paper's own count is made, and shows where your decisions leave you against the
+limit. Every decision is one reversible choice of side, and only the script writes the `.tex`
+files, when you press *Write to paper*.
+
+**Highlights**
+- **The whole paper, not fragments**: sections, lists, figures, tables, citation and reference
+  numbers from `main.aux`; captions, footnotes and the appendix marked as uncounted.
+- **Two kinds of decision**: cuts already made (keep/revert) and proposals (accept/reject), with
+  keyboard review (`y`/`x` decide and move on).
+- **Faithful imports**: a trim pass is replayed from git and imported only if it reproduces the
+  file byte for byte.
+- **Safe writes**: edits re-anchor after outside changes, go stale when their text changes, and
+  `apply` refuses to write a stale one. Reverting or rejecting after a write restores the text.
+
