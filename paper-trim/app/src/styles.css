@@ -915,3 +915,10 @@ kbd {
   background: #fff; border: 1px solid #c7d0d6; border-radius: 6px;
 }
 .why-input:focus { outline: 2px solid #3b82f6; outline-offset: -1px; border-color: #3b82f6; }
+
+/* A proposal that reopens a settled decision */
+.reconsider { margin: 6px 0 10px; padding: 8px 10px; background: #fff8ea; border: 1px solid #f0c66b; border-left-width: 4px; border-radius: 8px; }
+.chip.warn { background: #f0c66b; color: #5b4300; }
+.reconsider-text { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: #4a3a12; }
+.reconsider-why { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: #6b5a2a; font-style: italic; }
+.row-reconsider { border-left: 3px solid #f0c66b; }

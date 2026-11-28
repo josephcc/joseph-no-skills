@@ -116,11 +116,25 @@ describe('the record of the author judgements reaches the next pass', () => {
   const text = instructionsFor('/some/review');
 
   test('the agent is told to read it before proposing', () => {
-    expect(text).toContain('history --only revert,reject');
+    expect(text).toContain('history --chain --only revert,reject');
     expect(text).toMatch(/BEFORE you propose/);
   });
 
   test('and told the reasons generalise, not that they are per-sentence notes', () => {
     expect(text).toContain('rules for the whole pass');
+  });
+});
+
+describe('asking again', () => {
+  const text = instructionsFor('/some/review');
+
+  test('the agent reads the whole chain, not just this round', () => {
+    expect(text).toContain('history --chain --only revert,reject');
+  });
+
+  test('it is told reconsidering is refused by default and capped', () => {
+    expect(text).toContain('"reconsider": true');
+    expect(text).toMatch(/what CHANGED since/);
+    expect(text).toMatch(/at most 3 in a pass/i);
   });
 });

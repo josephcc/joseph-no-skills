@@ -88,12 +88,20 @@ export function Sidebar(props: {
           const c = chip(g);
           const s = snippet(doc, gid);
           const e = firstEdit[gid];
+          // A proposal that reopens a settled decision is marked in the list
+          // too, so it is recognisable without opening it.
+          const again = doc.groups.find((x) => x.id === gid)?.reconsiders;
           return (
             <li key={gid}>
-              <button className={`row ${selected === gid ? 'on' : ''} k-${g?.kind}`} onClick={() => onPick(gid)}>
+              <button
+                className={`row ${selected === gid ? 'on' : ''} k-${g?.kind} ${again ? 'row-reconsider' : ''}`}
+                onClick={() => onPick(gid)}
+                title={again ? `You ${again.choice === 'revert' ? 'put this back' : 'turned this down'} in ${again.round}` : undefined}
+              >
                 <span className="row-top">
                   <span className="gid">{gid}</span>
                   <span className="where">{e ? sec[e] ?? '' : ''}</span>
+                  {again && <span className="chip warn">again</span>}
                   <span className={`chip ${c.cls}`}>{c.text}</span>
                   <span className="delta">{g ? (g.words > 0 ? `+${g.words}` : g.words) : ''}</span>
                 </span>

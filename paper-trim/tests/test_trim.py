@@ -1003,3 +1003,110 @@ def test_history_is_quiet_when_nothing_has_been_decided(paper: Path, review: Pat
     capsys.readouterr()
     assert trim.main(["-d", str(review), "history"]) == 0
     assert "no decisions" in capsys.readouterr().out.lower()
+
+
+# ---------------------------------------------------------------------------------------------
+# rounds: a later pass sees what the author already decided, and must renegotiate to revisit it
+# ---------------------------------------------------------------------------------------------
+def round_two(paper: Path, prev: Path, tmp_path: Path) -> Path:
+    """A second review folder over the same paper, linked to the first."""
+    d = tmp_path / "trim-2"
+    assert trim.main(["-d", str(d), "init", "--paper", str(paper), "--budget", "100",
+                      "--title", "round 2", "--previous", str(prev)]) == 0
+    return d
+
+
+def test_init_records_the_previous_round(paper: Path, review: Path, tmp_path: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    d = round_two(paper, review, tmp_path)
+    cfg = json.loads((d / "review.json").read_text())
+    assert cfg["previous"]
+    assert (d / cfg["previous"]).resolve() == review.resolve()
+
+
+def test_init_refuses_a_previous_that_is_not_a_review(paper: Path, review: Path, tmp_path: Path):
+    assert trim.main(["-d", str(tmp_path / "x"), "init", "--paper", str(paper), "--budget", "100",
+                      "--previous", str(tmp_path / "nowhere")]) != 0
+
+
+def test_history_chain_reaches_back_through_the_rounds(paper: Path, review: Path, tmp_path: Path, capsys):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    apply(review)
+    d = round_two(paper, review, tmp_path)
+    capsys.readouterr()
+    trim.main(["-d", str(d), "history", "--chain"])
+    out = capsys.readouterr().out
+    assert eid in out and "revert" in out       # the earlier round's decision is visible
+
+
+def test_proposing_what_the_author_already_restored_is_refused(paper: Path, review: Path, tmp_path: Path, capsys):
+    # The whole point: a later pass must not re-propose a cut that was turned
+    # down, whether or not the author said why.
+    original = "to better organize"
+    edit_intro_as_applied(paper, review, [[original, "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    apply(review)                                # the paper holds `original` again
+    d = round_two(paper, review, tmp_path)
+
+    props = d / "p.json"
+    props.write_text(json.dumps([{"title": "same cut again",
+                                  "edits": [{"file": "intro.tex", "old": original, "new": "to organize"}]}]))
+    capsys.readouterr()
+    assert trim.main(["-d", str(d), "propose", "--json", str(props), "--no-words"]) != 0
+    err = capsys.readouterr().err
+    assert eid in err and "revert" in err        # it names the decision it would overturn
+
+
+def test_a_renegotiation_is_allowed_and_carries_the_old_verdict(paper: Path, review: Path, tmp_path: Path):
+    original = "to better organize"
+    edit_intro_as_applied(paper, review, [[original, "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    note(review, eid, "the hedge was load-bearing")
+    apply(review)
+    d = round_two(paper, review, tmp_path)
+
+    props = d / "p.json"
+    props.write_text(json.dumps([{"title": "ask again", "reconsider": True,
+                                  "why": "we are 400 words over and this is the least costly",
+                                  "edits": [{"file": "intro.tex", "old": original, "new": "to organize"}]}]))
+    assert trim.main(["-d", str(d), "propose", "--json", str(props), "--no-words"]) == 0
+    g = next(g for g in trim.Review(d).groups() if g["kind"] == "proposed")
+    assert g["reconsiders"]["choice"] == "revert"
+    assert g["reconsiders"]["note"] == "the hedge was load-bearing"
+    assert g["reconsiders"]["target"] == eid
+
+
+def test_renegotiation_is_capped_so_a_pass_cannot_relitigate_everything(paper: Path, review: Path, tmp_path: Path, capsys):
+    pairs = [["to better organize", "to organize"], ["a second paragraph", "another paragraph"],
+             ["Authors describe", "Writers describe"], ["came before it", "preceded it"]]
+    edit_intro_as_applied(paper, review, pairs)
+    for eid in load_edits(review):
+        decide(review, eid, "revert")
+    apply(review)
+    d = round_two(paper, review, tmp_path)
+
+    props = d / "p.json"
+    props.write_text(json.dumps([
+        {"title": f"again {i}", "reconsider": True, "why": "over budget",
+         "edits": [{"file": "intro.tex", "old": o, "new": n}]}
+        for i, (o, n) in enumerate(pairs)
+    ]))
+    capsys.readouterr()
+    assert trim.main(["-d", str(d), "propose", "--json", str(props), "--no-words"]) != 0
+    assert "moderation" in capsys.readouterr().err.lower()
+
+
+def test_a_fresh_cut_elsewhere_is_unaffected(paper: Path, review: Path, tmp_path: Path):
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    eid = next(iter(load_edits(review)))
+    decide(review, eid, "revert")
+    apply(review)
+    d = round_two(paper, review, tmp_path)
+    props = d / "p.json"
+    props.write_text(json.dumps([{"title": "somewhere else",
+                                  "edits": [{"file": "intro.tex", "old": "Authors describe", "new": "Writers describe"}]}]))
+    assert trim.main(["-d", str(d), "propose", "--json", str(props), "--no-words"]) == 0

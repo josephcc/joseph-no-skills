@@ -130,6 +130,16 @@ export interface EditInfo {
 export interface Reply { by: string; at: string | null; text: string }
 export interface Thread { id: string; by: string; at: string | null; text: string; resolved: boolean; replies: Reply[] }
 
+/** A decision the author settled in an earlier round, which this proposal reopens. */
+export interface PriorVerdict {
+  round: string;
+  review: string;
+  target: string;
+  choice: 'revert' | 'reject';
+  note: string | null;
+  title: string;
+}
+
 export interface GroupInfo {
   id: string;
   kind: Kind;
@@ -137,6 +147,8 @@ export interface GroupInfo {
   why: string;
   category?: string;
   file?: string;
+  /** Set when this proposal asks the author to revisit something they settled. */
+  reconsiders?: PriorVerdict;
 }
 
 export interface Doc {

@@ -86,6 +86,17 @@ Two ways, both checked:
 Word deltas come from `texcount` with the paper's `%TC:` directives. A file the paper's own count
 never reads (an appendix inside `%TC:ignore`) counts zero, so text moved there is a saving.
 
+## 2a. A later round links to the one before it
+
+```bash
+python3 $T -d R2 init --paper <paper> --budget 12000 --title "trim 2" --previous R1
+```
+
+A round is a **new folder**: the previous round's groups are all decided, and
+mixing new proposals into them makes the list unreadable. `--previous` is what
+carries the author's judgement forward — without it the next pass starts blind
+and will propose what they already turned down.
+
 ## 2b. Read what the author already decided
 
 ```bash
@@ -100,10 +111,38 @@ one. Proposing again what they have already turned down is the main way a
 second pass wastes their time, and their reasons generalise — "the hedge was
 load-bearing" is a rule about hedges, not a note about one sentence.
 
+`history --chain` walks back through every linked round, oldest first.
+
 The author attaches a reason from the viewer after a revert or a reject (it is
 optional, and never stands between them and the next decision), or you can
 write one with `note GROUP --text "..."`. The decision itself is in
 `inbox.jsonl`, append-only, so a mind changed later is in the record too.
+
+**`propose` enforces this, it is not advice.** A proposal whose `old` text the
+author restored or refused in an earlier round is refused outright, naming the
+decision it would overturn. Whitespace is flattened for the comparison, so a
+re-wrapped paragraph still matches.
+
+### Asking again
+
+Sometimes the right thing really is to ask again — the budget moved, or the
+section was rewritten around it. Then set `"reconsider": true` on the proposal
+with a `"why"` saying **what changed since**:
+
+```json
+[{"title": "§1: the worked example, again", "reconsider": true,
+  "why": "the Discussion now carries this point, so the example is the second telling",
+  "edits": [{"file": "100-intro.tex", "old": "<exact live text>", "new": ""}]}]
+```
+
+`propose` refuses a reconsider with no `why`, and refuses more than **three in
+one pass**. That cap is the point: reopening everything is the first pass
+again, and it teaches the author their decisions do not stick. Spend it on the
+strongest few.
+
+The viewer shows such a proposal as **"Asked again"** — an amber banner naming
+the round they settled it in and quoting their own reason back, and an `again`
+chip on its row in the list. They never meet it as if it were new.
 
 ## 3. Propose further cuts
 

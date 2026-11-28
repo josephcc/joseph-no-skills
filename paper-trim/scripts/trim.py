@@ -315,6 +315,8 @@ class Review:
         self.main = self.cfg.get("main", "main.tex")
         self.budget = self.cfg.get("budget")
         self.title = self.cfg.get("title", "")
+        prev = self.cfg.get("previous")
+        self.previous = (self.dir / prev).resolve() if prev else None
         self.edits_path = self.dir / "edits.jsonl"
         self.groups_path = self.dir / "groups.json"
         self.inbox_path = self.dir / "inbox.jsonl"
@@ -1640,6 +1642,14 @@ def cmd_init(args) -> int:
         print(f"no {args.main} in {paper}", file=sys.stderr)
         return 1
     cfg = {"paper": os.path.relpath(paper, d), "main": args.main, "budget": args.budget, "title": args.title or paper.name, "created": now()}
+    # A later round links back to the one before it, so the agent can read what
+    # the author already decided without being told where to look.
+    if args.previous:
+        prev = Path(args.previous).resolve()
+        if not (prev / "review.json").exists():
+            print(f"not a review folder: {prev}", file=sys.stderr)
+            return 1
+        cfg["previous"] = os.path.relpath(prev, d)
     write_json(d / "review.json", cfg)
     for name in ("edits.jsonl", "inbox.jsonl"):
         (d / name).touch()
@@ -1770,10 +1780,18 @@ def cmd_import_diff(args) -> int:
     return 0
 
 
+# How many previously-settled spans one pass may reopen. The author asked for
+# renegotiation "in moderation": a pass that relitigates everything is just the
+# first pass again, and it teaches them their decisions do not stick.
+RECONSIDER_MAX = 3
+
+
 def cmd_propose(args) -> int:
     rv = Review(args.dir)
     specs = json.loads(Path(args.json).read_text(encoding="utf-8"))
     edits, groups = rv.edits(), rv.groups()
+    prior = prior_verdicts(rv)
+    reopened = 0
     texts, _ = _locate_all(rv, edits)
     taken = {e["id"] for e in edits} | {g["id"] for g in groups}
     added = []
@@ -1806,6 +1824,26 @@ def cmd_propose(args) -> int:
                     return 1
                 s = e = pos[0] + (len(anchor) if "after" in es else 0)
                 old, new = "", es["insert"]
+            was = prior.get(_span_key(rel, old)) if old else None
+            if was:
+                if not spec.get("reconsider"):
+                    print(f"{gid}.{k}: the author already chose to keep this text "
+                          f"({was['target']} in {was['round']!r}: {was['choice']}"
+                          + (f" — {was['note']}" if was.get("note") else "")
+                          + "). Leave it, or set \"reconsider\": true with a \"why\" saying what "
+                          "changed since.", file=sys.stderr)
+                    return 1
+                if not str(spec.get("why", "")).strip():
+                    print(f"{gid}: a reconsider needs a \"why\" — the author is being asked to "
+                          "change their mind, so say what changed since.", file=sys.stderr)
+                    return 1
+                reopened += 1
+                if reopened > RECONSIDER_MAX:
+                    print(f"{gid}: more than {RECONSIDER_MAX} reconsiders in one pass. The author "
+                          "asked for this in moderation; reopening everything is the first pass "
+                          "again. Keep the strongest few.", file=sys.stderr)
+                    return 1
+                spec.setdefault("_reconsiders", was)
             for x in edits + rows:
                 if x["file"] != rel or x.get("start") is None:
                     continue
@@ -1821,8 +1859,13 @@ def cmd_propose(args) -> int:
                          "why": es.get("why", ""), "side": "old", "start": s, "end": e, "before": b, "after": a,
                          "words": None, "line": line_of(text, s)})
         edits += rows
-        groups.append({"id": gid, "kind": "proposed", "title": spec.get("title", ""), "why": spec.get("why", ""),
-                       "category": spec.get("category", "cut")})
+        row = {"id": gid, "kind": "proposed", "title": spec.get("title", ""), "why": spec.get("why", ""),
+               "category": spec.get("category", "cut")}
+        if spec.get("_reconsiders"):
+            # Shown in the viewer, so the author always sees they are being
+            # asked to revisit something rather than meeting it fresh.
+            row["reconsiders"] = spec["_reconsiders"]
+        groups.append(row)
         added += [r["id"] for r in rows]
     if not args.no_words:
         compute_words(rv, edits, set(added))
@@ -2052,6 +2095,51 @@ def _amendments(ops: list[dict]) -> dict[str, str]:
     return out
 
 
+def review_chain(rv: Review) -> list[Review]:
+    """This review, then the one before it, and so on. Cycles are ignored."""
+    chain, seen, cur = [], set(), rv
+    while cur is not None and str(cur.dir) not in seen:
+        chain.append(cur)
+        seen.add(str(cur.dir))
+        nxt = cur.previous
+        cur = Review(nxt) if nxt and (nxt / "review.json").exists() else None
+    return chain
+
+
+def _span_key(file: str, old: str) -> str:
+    """What identifies a span across rounds: its file and its text, whitespace
+    flattened so a re-wrapped paragraph still matches."""
+    return f"{file}\u0000{' '.join((old or '').split())}"
+
+
+def prior_verdicts(rv: Review) -> dict[str, dict]:
+    """Spans the author defended in an EARLIER round, keyed by span.
+
+    A reverted cut and a rejected proposal both mean the same thing: the text
+    in `old` is what they chose to keep. That is what a later pass must not
+    quietly propose away again.
+    """
+    out: dict[str, dict] = {}
+    for r in review_chain(rv)[1:]:
+        dec = decisions(r)
+        groups = {g["id"]: g for g in r.groups()}
+        for e in r.edits():
+            d = dec.get(e["group"]) or {}
+            if d.get("choice") not in ("revert", "reject"):
+                continue
+            if not (e.get("old") or "").strip():
+                continue
+            out.setdefault(_span_key(e["file"], e["old"]), {
+                "round": r.title,
+                "review": str(r.dir),
+                "target": e["group"],
+                "choice": d["choice"],
+                "note": d.get("note"),
+                "title": groups.get(e["group"], {}).get("title", ""),
+            })
+    return out
+
+
 def cmd_note(args) -> int:
     """note GROUP --text "..." — why the author decided what they decided.
 
@@ -2122,7 +2210,12 @@ def cmd_history(args) -> int:
     turned down is the thing this exists to prevent.
     """
     rv = Review(args.dir)
-    rows = history_rows(rv)
+    chain = review_chain(rv) if getattr(args, "chain", False) else [rv]
+    rows = []
+    for r in reversed(chain):            # oldest round first: the story in order
+        for row in history_rows(r):
+            row["round"] = r.title
+            rows.append(row)
     if args.only:
         want = {c.strip() for c in args.only.split(",") if c.strip()}
         rows = [r for r in rows if r["choice"] in want]
@@ -2139,6 +2232,8 @@ def cmd_history(args) -> int:
     for r in rows:
         choice = r["choice"] or "?"
         head = f"{(r['at'] or '')[:16]}  {r['target']:<8} {choice:<7} {GLOSS.get(choice, '')}".rstrip()
+        if len(chain) > 1 and r.get("round"):
+            head += f"   [{r['round']}]"
         if r["title"]:
             head += f"  — {r['title']}"
         print(head)
@@ -2242,6 +2337,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--main", default="main.tex")
     p.add_argument("--budget", type=int)
     p.add_argument("--title")
+    p.add_argument("--previous", default=None, help="the review folder of the round before this one")
     p = sub.add_parser("import-edits")
     p.add_argument("--file", required=True)
     p.add_argument("--edits", required=True)
@@ -2274,6 +2370,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("group"); p.add_argument("--text", required=True); p.add_argument("--by", default="user")
     p = sub.add_parser("history", help="the author's judgements, in the order they made them")
     p.add_argument("--only", default=None, help="choices to show, e.g. revert,reject")
+    p.add_argument("--chain", action="store_true", help="include earlier rounds")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("comment", help="ask the agent to revise a proposal")
     p.add_argument("group"); p.add_argument("--text", required=True); p.add_argument("--by", default="user")

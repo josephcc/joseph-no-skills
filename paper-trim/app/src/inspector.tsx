@@ -208,6 +208,25 @@ function Why({ gid, g, busy, onNote }: {
   );
 }
 
+/**
+ * A proposal that reopens something the author already settled. It is never
+ * shown as a fresh suggestion: they decided this once, and they should meet it
+ * knowing that, with their own earlier reason in front of them.
+ */
+function Reconsidered({ info }: { info: NonNullable<Doc['groups'][number]['reconsiders']> }) {
+  const verb = info.choice === 'revert' ? 'put this back' : 'turned this down';
+  return (
+    <div className="reconsider">
+      <span className="chip warn">Asked again</span>
+      <p className="reconsider-text">
+        You {verb} in <b>{info.round}</b>
+        {info.title ? ` (${info.title})` : ''} — {info.target}.
+      </p>
+      {info.note ? <p className="reconsider-why">Your reason: {info.note}</p> : null}
+    </div>
+  );
+}
+
 function EditBox({ e, multi, busy, onAmend }: { e: EditInfo; multi: boolean; busy: boolean; onAmend: (edit: string, text: string) => void }) {
   const insert = e.kind === 'proposed' && !e.old_runs.length;
   return (
@@ -280,6 +299,7 @@ export function Inspector(props: {
         </span>
       </div>
       <div className="where">{section}</div>
+      {info?.reconsiders && <Reconsidered info={info.reconsiders} />}
       {info?.title && <h2 className="ins-title">{info.title}</h2>}
       {(info?.why || eds[0]?.why) && <p className="why">{info?.why || eds[0]?.why}</p>}
       <div className="decide" role="group" aria-label="Decision">
