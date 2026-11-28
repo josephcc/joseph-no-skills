@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { formatContext, instructionsFor, loopbackDaemonUrl, plainName, snapshot, threadRows } from './agent';
+import { formatContext, instructionsFor, loopbackDaemonUrl, modelLabel, modelOption, plainName, snapshot, threadRows } from './agent';
+import type { ConfigOption } from 'webmcp-connector';
 import type { State } from './types';
 
 const EMPTY_COUNTS: State['counts'] = {
@@ -137,5 +138,40 @@ describe('asking again', () => {
     expect(text).toMatch(/what CHANGED since/);
     expect(text).toMatch(/8% of what the round proposes/);
     expect(text).toMatch(/across the whole round, not one call/);
+  });
+});
+
+describe('the model picker', () => {
+  const opt = (over: Partial<ConfigOption> = {}): ConfigOption =>
+    ({ id: 'model', name: 'Model', type: 'select', currentValue: 'opus',
+       options: [{ value: 'opus', name: 'Opus 4.5' }, { value: 'sonnet', name: 'Sonnet 4.5' }], ...over }) as ConfigOption;
+
+  test('finds the model among the agent settings', () => {
+    const picked = modelOption([
+      opt({ id: 'permission_mode', name: 'Permission mode', currentValue: 'default' }),
+      opt(),
+      opt({ id: 'effort', name: 'Effort', currentValue: 'high' }),
+    ]);
+    expect(picked?.id).toBe('model');
+  });
+
+  test('matches on the name when the id is not literally "model"', () => {
+    // Adapters differ; the Claude one calls it `model`, others may not.
+    expect(modelOption([opt({ id: 'claude_model_v2', name: 'Model' })])?.id).toBe('claude_model_v2');
+  });
+
+  test('ignores a setting that is not a choice between values', () => {
+    expect(modelOption([opt({ id: 'model', type: 'boolean', options: undefined })])).toBeNull();
+  });
+
+  test('is null before the agent has reported its settings', () => {
+    expect(modelOption(undefined)).toBeNull();
+    expect(modelOption([])).toBeNull();
+  });
+
+  test('names the current model, falling back to the raw value', () => {
+    expect(modelLabel(opt())).toBe('Opus 4.5');
+    expect(modelLabel(opt({ currentValue: 'haiku' }))).toBe('haiku');
+    expect(modelLabel(null)).toBe('');
   });
 });

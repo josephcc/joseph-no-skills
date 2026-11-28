@@ -203,6 +203,11 @@ proposal by talking to you in the page rather than switching to a terminal. If
 the panel says the page is waiting to be approved, the daemon opened a tab
 asking; it connects by itself once they allow it there.
 
+The panel's header names the **model** answering there and offers the ones the
+adapter supports, so the author can drop to a cheaper one for a mechanical
+pass without starting a new chat. The choice lasts for that thread: a reload
+opens a new one and returns to the default.
+
 ## 7. After they decide, and what they say back
 
 ```bash

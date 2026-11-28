@@ -887,7 +887,11 @@ kbd {
 .agent-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 10px; border-bottom: 1px solid #e6ecee; background: #f6f8f9;
+  /* wrap, so the model picker takes its own row instead of squeezing the
+     title to two lines */
+  flex-wrap: wrap;
 }
+.agent-title { white-space: nowrap; }
 .agent-title { font-weight: 600; font-size: 13px; color: #11181c; }
 .agent-offline { padding-bottom: 12px; }
 .agent-offline p { margin: 12px 10px; font-size: 12px; line-height: 1.6; color: #4a5b66; }
@@ -922,3 +926,13 @@ kbd {
 .reconsider-text { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: #4a3a12; }
 .reconsider-why { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: #6b5a2a; font-style: italic; }
 .row-reconsider { border-left: 3px solid #f0c66b; }
+
+/* Which model the embedded agent is using */
+.model-pick { display: flex; align-items: center; gap: 5px; flex-basis: 100%; order: 10; margin-top: 2px; }
+.model-lbl { font-size: 11px; color: #5b6b73; }
+.model-pick select {
+  font: 11px/1.4 inherit; color: #11181c; background: #fff;
+  border: 1px solid #c7d0d6; border-radius: 5px; padding: 1px 4px; max-width: 60%;
+}
+.model-pick select:disabled { color: #93a1a8; background: #f4f6f7; }
+.model-err { font-size: 11px; color: #b42318; }

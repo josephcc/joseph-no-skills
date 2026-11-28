@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { connect, type ConnectorStatus, type PageConnection } from 'webmcp-connector';
 import { AgentChat, type AgentChatHeaderContext } from 'webmcp-connector/react';
 
-import { formatContext, instructionsFor, loopbackDaemonUrl, plainName, snapshot, summaryFor, threadRows, type ThreadRow } from './agent';
+import { formatContext, instructionsFor, loopbackDaemonUrl, modelLabel, modelOption, plainName, snapshot, summaryFor, threadRows, type ThreadRow } from './agent';
 import type { State } from './types';
 
 export interface AgentActions {
@@ -122,6 +122,51 @@ export function useAgentPage(
   return useMemo(() => (page && status ? { page, status } : null), [page, status]);
 }
 
+/**
+ * Which model the embedded agent is using, and a way to change it.
+ *
+ * The ACP adapter reports it as one of its `configOptions`, so this is a plain
+ * select over the values it offers. Switching takes effect on the live thread
+ * — the author asked to see what they are paying for and to drop to a cheaper
+ * model for a mechanical pass without starting a new chat.
+ */
+function ModelPicker({ ctx }: { ctx: AgentChatHeaderContext }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const option = modelOption(ctx.snapshot.configOptions);
+  if (!option) return null;   // no thread yet, or an agent that offers no settings
+  const current = String(option.currentValue ?? '');
+  return (
+    <label
+      className="model-pick"
+      title={`Currently ${modelLabel(option)}${option.description ? ` — ${option.description}` : ''}`}
+    >
+      <span className="model-lbl">Model</span>
+      <select
+        value={current}
+        disabled={busy || !ctx.handle}
+        onChange={(e) => {
+          const value = e.target.value;
+          if (value === current || !ctx.handle) return;
+          setBusy(true);
+          setFailed(null);
+          void ctx.handle
+            .setConfigOption(option.id, value)
+            .catch((err: unknown) => setFailed(err instanceof Error ? err.message : String(err)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {option.options?.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+      {failed && <span className="model-err" title={failed}>could not switch</span>}
+    </label>
+  );
+}
+
 /** The chat itself, in a panel the author can close. */
 export function AgentPanel({ bridge, onClose }: { bridge: { page: PageConnection; status: ConnectorStatus }; onClose: () => void }) {
   // The header REPLACES the connector's own, so it has to carry the connect
@@ -159,6 +204,7 @@ export function AgentPanel({ bridge, onClose }: { bridge: { page: PageConnection
         <button className="btn ghost" onClick={onClose} title="Hide the agent panel">
           Close
         </button>
+        <ModelPicker ctx={ctx} />
       </div>
     ),
     [onClose],

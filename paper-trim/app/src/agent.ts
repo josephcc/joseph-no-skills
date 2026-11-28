@@ -3,6 +3,8 @@
 // system-prompt addition for a thread started in the browser. Nothing here
 // touches React or the daemon, so it is testable and the same text reaches
 // terminal Claude through the plugin hook.
+import type { ConfigOption } from 'webmcp-connector';
+
 import type { State, Thread } from './types';
 
 export const TRIM = 'python3 ~/.claude/skills/paper-trim/scripts/trim.py -d';
@@ -147,4 +149,31 @@ export function instructionsFor(dir: string): string {
     `Before you report what a pass changed, run \`${t} reconcile --base <rev>\`: the review's records are derived, and git is what actually changed.`,
     'Never write a .tex file yourself. trim.py apply is the only thing that writes the paper.',
   ].join('\n');
+}
+
+/**
+ * Which agent setting is the model.
+ *
+ * The ACP adapter reports its settings as `configOptions` — permission mode,
+ * model, effort level — and the author wants to see and change the model
+ * without leaving the page. Matching on the id alone is too brittle across
+ * adapters, so fall back to the name, and insist on a setting that is
+ * actually a choice between values: a boolean "model" is not a picker.
+ */
+export function modelOption(options: ConfigOption[] | undefined | null): ConfigOption | null {
+  if (!options?.length) return null;
+  const usable = (o: ConfigOption) => o.type === 'select' && !!o.options?.length;
+  return (
+    options.find((o) => usable(o) && o.id.toLowerCase() === 'model') ??
+    options.find((o) => usable(o) && /\bmodel\b/i.test(o.id)) ??
+    options.find((o) => usable(o) && /\bmodel\b/i.test(o.name)) ??
+    null
+  );
+}
+
+/** The current model's display name, or the raw value when the agent offers no name for it. */
+export function modelLabel(option: ConfigOption | null): string {
+  if (!option) return '';
+  const v = String(option.currentValue ?? '');
+  return option.options?.find((o) => o.value === v)?.name ?? v;
 }
