@@ -19,3 +19,6 @@ watch-recording-workspace/
 # thematic-analysis: Braun & Clarke (2006) PDF + extracted text are copyrighted; not distributed
 thematic-analysis/source/
 thematic-analysis-workspace/
+
+# paper-trim: eval/benchmark working state, like the other -workspace dirs
+paper-trim-workspace/
