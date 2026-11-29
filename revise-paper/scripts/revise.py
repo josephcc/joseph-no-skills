@@ -1082,8 +1082,9 @@ class Ctx:
         t = aux.read_text(encoding="utf-8", errors="replace")
         for m in re.finditer(r"\\newlabel\{([^}]*)\}\{\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}", t):
             self.labels.setdefault(m.group(1), re.sub(r"\\[A-Za-z]+\s*", "", m.group(2)).replace("{", "").replace("}", ""))
-        for m in re.finditer(r"\\bibcite\{([^}]*)\}\{\{([^{}]*)\}", t):
-            self.cites[m.group(1)] = m.group(2)
+        # natbib and hyperref write \bibcite{key}{{4}{2021}{{Doe}}{{}}}; plain LaTeX writes \bibcite{key}{4}
+        for m in re.finditer(r"\\bibcite\{([^}]*)\}\{(?:\{([^{}]*)\}|([^{}]*)\})", t):
+            self.cites[m.group(1)] = m.group(2) if m.group(2) is not None else m.group(3)
 
     def _read_macros(self) -> None:
         try:
@@ -1957,8 +1958,8 @@ def parse_plain(src: str, file: str = "", md: bool = False, fragment: bool = Fal
     """A plain-text document (a response letter kept as .txt, or .md) as the same token stream.
 
     Blank lines end a paragraph and single line breaks are kept, since a letter is laid out by
-    line. A line of ===== or ----- is a rule; a line framed by two rules, or a markdown `#` line,
-    is a heading. Edit sentinels pass through as marks. Nothing here is counted.
+    line. A line of ===== or ----- is a rule; a single line framed directly by two rules, or
+    underlined by one, or a markdown `#` line, is a heading. Edit sentinels pass through as marks. Nothing here is counted.
     """
     lines = src.split("\n")
     bare = [_SENT_RE.sub("", l) for l in lines]
@@ -1973,11 +1974,16 @@ def parse_plain(src: str, file: str = "", md: bool = False, fragment: bool = Fal
         else:
             kind.append("text")
 
-    def neighbour(i: int, step: int) -> str | None:
-        j = i + step
-        while 0 <= j < len(kind) and kind[j] == "blank":
-            j += step
+    def at(j: int) -> str | None:
         return kind[j] if 0 <= j < len(kind) else None
+
+    def is_heading(i: int) -> bool:
+        # One line, framed directly by two rules, or underlined by one with nothing of its own
+        # paragraph above it. A paragraph that merely sits between two rules, with blank lines
+        # around it (a letter's opening thanks), stays a paragraph.
+        if at(i + 1) != "rule":
+            return False
+        return at(i - 1) in ("rule", "blank", None)
 
     out: list[dict] = []
     base = {"file": file, "zone": "document", "nc": True}
@@ -1996,7 +2002,7 @@ def parse_plain(src: str, file: str = "", md: bool = False, fragment: bool = Fal
                 out.append({"k": "par", **base})
             in_para = False
             continue
-        heading = k == "md" or (neighbour(i, -1) == "rule" and neighbour(i, 1) == "rule")
+        heading = k == "md" or is_heading(i)
         if heading:
             marks(line)
             text = _MD_HEADING.fullmatch(bare[i]).group(2) if k == "md" else bare[i].strip()
@@ -2342,8 +2348,15 @@ def _diff_records(base: str, cur: str, tex: bool = True) -> list[dict]:
     sm = difflib.SequenceMatcher(None, bt, ct, autojunk=False)
     ops = sm.get_opcodes()
     merged: list[list] = []
-    for op in ops:
+    for k, op in enumerate(ops):
         if op[0] == "equal" and merged and merged[-1][0] != "equal" and "".join(bt[op[1]:op[2]]).strip() == "" and op[2] - op[1] <= 1:
+            merged[-1] = ["replace", merged[-1][1], op[2], merged[-1][3], op[4]]
+            continue
+        # Two changes a word or two apart in one clause are one rewording ("not only how much"
+        # -> "not just how many contested claims"): one decision, since reverting half of it
+        # leaves text nobody wrote.
+        if (op[0] == "equal" and merged and merged[-1][0] != "equal" and k + 1 < len(ops)
+                and ops[k + 1][0] != "equal" and _one_clause(bt[op[1]:op[2]])):
             merged[-1] = ["replace", merged[-1][1], op[2], merged[-1][3], op[4]]
             continue
         if merged and op[0] != "equal" and merged[-1][0] != "equal":
@@ -2359,14 +2372,49 @@ def _diff_records(base: str, cur: str, tex: bool = True) -> list[dict]:
         ls = cur.rfind("\n", 0, start) + 1
         if tex and (cur[ls:start].lstrip().startswith("%") or _UNESCAPED_PCT.search(cur[ls:start])):
             continue
+        old, new, start = _on_line_boundaries(cur, old, new, start)
         recs.append({"old": old, "new": new, "start": start, "end": start + len(new), "why": ""})
     return recs
 
 
+def _one_clause(tokens: list[str]) -> bool:
+    """Whether the unchanged text between two changes is short enough to make them one rewording:
+    at most two words, on one line, with no punctuation that ends a clause."""
+    s = "".join(tokens)
+    return sum(1 for x in tokens if re.match(r"\w", x)) <= 2 and "\n" not in s and not re.search(r"[.;:!?]", s)
+
+
+def _on_line_boundaries(cur: str, old: str, new: str, start: int) -> tuple[str, str, int]:
+    """Slide a pure insertion or deletion of whole lines so it starts at a line start.
+
+    A word diff may place an added line one token early: `'' -> '}\\n\\usepackage{microtype'`
+    inserted inside the line above it rather than `'\\usepackage{microtype}\\n'` at the start of a
+    line. Rotating the text right while the character after it equals its first character leaves
+    the file the same and moves the span to where a reader expects it."""
+    text = new if not old else old
+    if (old and new) or "\n" not in text:
+        return old, new, start
+    at, pos = start, start + len(new)               # pos: the character after the span, in cur
+    for _ in range(len(text)):
+        if at == 0 or cur[at - 1] == "\n":
+            return (old, text, at) if new else (text, new, at)
+        if pos >= len(cur) or cur[pos] != text[0]:
+            break
+        text = text[1:] + text[0]
+        at += 1
+        pos += 1
+    return old, new, start                          # cannot reach a line start: leave it as found
+
+
+def revision_files(rv: Review) -> list[str]:
+    """The files a revision of this paper consists of: the main file, every file it pulls in, the
+    documents beside it, and its bibliography."""
+    return list(dict.fromkeys(render(rv)["files"] + bib_files(rv)))
+
+
 def cmd_import_diff(args) -> int:
     rv = Review(args.dir)
-    # the main file, every file it pulls in, the documents beside it, and its bibliography
-    files = args.files or list(dict.fromkeys(render(rv)["files"] + bib_files(rv)))
+    files = args.files or revision_files(rv)
     done = {e["file"] for e in rv.edits() if e["kind"] == "applied"}
     total = []
     for rel in files:
@@ -3036,6 +3084,31 @@ def cmd_reconcile(args) -> int:
         at = next((k for k in range(n) if text[k] != before[k]), n)
         bad.append((fname, misplaced, at, text[max(0, at - 50):at + 50], before[max(0, at - 50):at + 50]))
 
+    # A file git changed with no made change recorded for it has nothing to reverse-apply, so the
+    # loop above never looks at it. Compare every other file of the revision with the base as it
+    # stands: a change there is one the records do not account for.
+    unrecorded = []
+    for fname in revision_files(rv):
+        fname = rv.rel(fname)
+        if fname in by_file:
+            continue
+        try:
+            before = _git_show(rv, args.base, fname)
+        except SystemExit:
+            unrecorded.append((fname, f"not in {args.base}"))
+            continue
+        try:
+            now_text = rv.text(fname)
+        except FileNotFoundError:
+            unrecorded.append((fname, "deleted since"))
+            continue
+        if now_text == before:
+            ok += 1
+        else:
+            unrecorded.append((fname, f"line {line_of(now_text, next((k for k in range(min(len(now_text), len(before))) if now_text[k] != before[k]), min(len(now_text), len(before))))}"))
+
+    for fname, where in unrecorded:
+        print(f"!! {fname}: changed since {args.base} ({where}), and no made change in the review accounts for it")
     for fname, misplaced, at, got, want in bad:
         print(f"!! {fname}: does not reproduce {args.base}")
         if misplaced:
@@ -3046,14 +3119,14 @@ def cmd_reconcile(args) -> int:
     if unlocated:
         print(f"!! {len(unlocated)} applied edit(s) have no position and could not be checked: "
               f"{', '.join(sorted(unlocated))}")
-    print(f"{ok} file(s) reproduce {args.base} exactly, {len(bad)} do not")
-    if bad or unlocated:
+    print(f"{ok} file(s) reproduce {args.base} exactly, {len(bad) + len(unrecorded)} do not")
+    if bad or unlocated or unrecorded:
         print(
             "The records do not fully account for the change, so an audit, a count or a "
             "report derived from them would be misleading. Re-import against the right base.",
             file=sys.stderr,
         )
-    return 1 if (bad or unlocated) else 0
+    return 1 if (bad or unlocated or unrecorded) else 0
 
 
 def main(argv: list[str] | None = None) -> int:

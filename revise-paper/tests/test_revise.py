@@ -1546,3 +1546,81 @@ def test_a_made_change_can_be_commented_on(paper: Path, review: Path):
     eid = next(iter(load_edits(review)))
     assert revise.main(["-d", str(review), "comment", eid, "--text", "redo this one"]) == 0
     assert revise.status(revise.Review(review), words_now=0)["groups"][eid]["threads"][0]["text"] == "redo this one"
+
+
+# ---------------------------------------------------------------------------------------------
+# found by the skill-creator review (2026-11-29): three test tasks run on a plain-LaTeX paper
+# ---------------------------------------------------------------------------------------------
+def test_F1_citation_numbers_from_a_plain_latex_build(paper: Path, review: Path):
+    # Without hyperref or natbib, LaTeX writes \bibcite{key}{n}. These lines are from a real build.
+    (paper / "main.aux").write_text("\\relax\n\\bibcite{k1}{3}\n\\bibcite{k2}{4}\n"
+                                    "\\newlabel{sec:details}{{2.1}{1}}\n")
+    cites = [t for t in revise.render(revise.Review(review))["tokens"] if t["k"] == "cite"]
+    assert cites and cites[0]["n"] == ["3", "4"]
+
+
+def test_F2_reconcile_fails_on_a_changed_file_with_no_record(paper: Path, review: Path, capsys):
+    _repo(paper)
+    edit_intro_as_applied(paper, review, [["to better organize", "to organize"]])
+    assert revise.main(["-d", str(review), "reconcile", "--base", "HEAD"]) == 0
+    # A file of the paper changes and nothing in the review records it: an import that left a
+    # file out, a hand fix. reconcile used to compare only files with a record, and passed.
+    method = paper / "method.tex"
+    method.write_text(method.read_text() + "\nA sentence nobody recorded.\n")
+    assert revise.main(["-d", str(review), "reconcile", "--base", "HEAD"]) != 0
+    assert "method.tex: changed since HEAD" in capsys.readouterr().out
+
+
+def test_F2_reconcile_checks_the_bib_too(paper: Path, review: Path):
+    (paper / "main.tex").write_text((paper / "main.tex").read_text().replace(
+        "\\end{document}", "\\bibliography{refs}\n\\end{document}"))
+    (paper / "refs.bib").write_text("@article{k1, title={One}, year={2020}}\n")
+    _repo(paper)
+    assert revise.main(["-d", str(review), "reconcile", "--base", "HEAD"]) == 0
+    (paper / "refs.bib").write_text("@article{k1, title={One}, year={2021}}\n")
+    assert revise.main(["-d", str(review), "reconcile", "--base", "HEAD"]) != 0
+
+
+def test_F3_import_diff_keeps_a_rewording_as_one_decision(paper: Path, review: Path):
+    _repo(paper)
+    intro = paper / "intro.tex"
+    original = intro.read_text()
+    # two words changed, two unchanged between them, in one clause: one thought, one decision
+    intro.write_text(original.replace("a survey is to better organize", "a review is to properly organize"))
+    assert revise.main(["-d", str(review), "import-diff", "--base", "HEAD", "--no-words"]) == 0
+    eds = revise.read_jsonl(review / "edits.jsonl")
+    assert [(e["old"], e["new"]) for e in eds] == [("survey is to better", "review is to properly")]
+
+
+def test_F3_import_diff_keeps_changes_in_two_sentences_apart(paper: Path, review: Path):
+    _repo(paper)
+    intro = paper / "intro.tex"
+    t = intro.read_text()
+    assert "before it. " in t or "before it.\n" in t
+    intro.write_text(t.replace("came before it.", "came earlier.", 1).replace("One of the central", "One of the main", 1))
+    assert revise.main(["-d", str(review), "import-diff", "--base", "HEAD", "--no-words"]) == 0
+    assert len(revise.read_jsonl(review / "edits.jsonl")) == 2
+
+
+def test_F3_an_added_preamble_line_is_recorded_as_a_whole_line(paper: Path, review: Path):
+    _repo(paper)
+    main = paper / "main.tex"
+    original = main.read_text()
+    main.write_text(original.replace("\\documentclass{article}\n", "\\documentclass{article}\n\\usepackage{microtype}\n"))
+    assert revise.main(["-d", str(review), "import-diff", "--base", "HEAD", "--no-words"]) == 0
+    eds = revise.read_jsonl(review / "edits.jsonl")
+    assert [(e["old"], e["new"]) for e in eds] == [("", "\\usepackage{microtype}\n")]
+    assert revise.main(["-d", str(review), "reconcile", "--base", "HEAD"]) == 0
+    decide(review, eds[0]["id"], "revert"); apply(review)
+    assert main.read_text() == original
+
+
+def test_F4_a_letter_paragraph_between_two_rules_is_not_a_heading():
+    src = ("Response to the reviewers\nSubmission 1234\n==========\n\n"
+           "We thank the reviewers for their careful reading.\n\n"
+           "==========\nResponse to R1\n==========\n\nR1.1: done.\n\n"
+           "Reviewer 2\n----------\nR2.1: done.\n")
+    toks = revise.parse_plain(src, "rebuttal.txt")
+    heads = [t["runs"][0]["v"] for t in toks if t["k"] == "h"]
+    assert heads == ["Response to R1", "Reviewer 2"]
+    assert any(t["k"] == "r" and t["v"].startswith("We thank") for t in toks)
