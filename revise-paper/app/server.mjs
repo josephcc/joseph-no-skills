@@ -1,4 +1,4 @@
-// paper-trim viewer — one long-running local daemon serving many review folders, keyed by
+// revise-paper viewer — one long-running local daemon serving many review folders, keyed by
 // ?review=<abs path>.
 //
 //   node server.mjs <review-dir> [--no-open]
@@ -7,10 +7,10 @@
 //   node server.mjs --serve         [internal] run the daemon
 //
 // The browser never writes a file, and neither does this daemon. A click runs
-// `trim.py decide`, which appends one operation to <review>/inbox.jsonl under the inbox
-// lock, and `trim.py apply` is the only thing that touches the paper's .tex files,
+// `revise.py decide`, which appends one operation to <review>/inbox.jsonl under the inbox
+// lock, and `revise.py apply` is the only thing that touches the paper's .tex files,
 // edits.jsonl and groups.json. Everything the page shows that is computed (the rendered
-// paper, word deltas, the projected count) comes from `trim.py`, so a number is never
+// paper, word deltas, the projected count) comes from `revise.py`, so a number is never
 // derived twice.
 // `express` is imported lazily inside runServer(): on a first run this file executes
 // *before* the dependencies are installed (installing them is one of its jobs), and a
@@ -24,10 +24,10 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_ROOT = path.resolve(__dirname, '..');
-const TRIM = path.join(SKILL_ROOT, 'scripts', 'trim.py');
+const REVISE = path.join(SKILL_ROOT, 'scripts', 'revise.py');
 const CONFIG_PATH = path.join(SKILL_ROOT, 'app', 'config.json');
-const PIDFILE = '/tmp/paper-trim.json';
-const LOGFILE = '/tmp/paper-trim.log';
+const PIDFILE = '/tmp/revise-paper.json';
+const LOGFILE = '/tmp/revise-paper.log';
 // A fixed default so a link to the viewer survives restarts; if it is taken we fall back
 // and record what we actually got.
 const DEFAULT_PORT = 47831;
@@ -92,16 +92,16 @@ function insideDir(dir, file) {
   }
 }
 
-// ---------- trim.py ----------
-function runTrim(dir, args, { json = true } = {}) {
+// ---------- revise.py ----------
+function runRevise(dir, args, { json = true } = {}) {
   return new Promise((resolve, reject) => {
-    execFile('python3', [TRIM, '-d', dir, ...args], { maxBuffer: 128 * 1024 * 1024, cwd: dir }, (err, stdout, stderr) => {
+    execFile('python3', [REVISE, '-d', dir, ...args], { maxBuffer: 128 * 1024 * 1024, cwd: dir }, (err, stdout, stderr) => {
       if (err) return reject(new Error((stderr || stdout || String(err)).trim().slice(0, 4000)));
       if (!json) return resolve(stdout);
       try {
         resolve(JSON.parse(stdout));
       } catch (e) {
-        reject(new Error(`trim.py ${args.join(' ')} did not return JSON: ${(stderr || stdout || String(e)).slice(0, 2000)}`));
+        reject(new Error(`revise.py ${args.join(' ')} did not return JSON: ${(stderr || stdout || String(e)).slice(0, 2000)}`));
       }
     });
   });
@@ -162,7 +162,7 @@ async function cached(cache, dir, args) {
   const key = stamps(dir);
   const hit = cache.get(dir);
   if (hit && hit.key === key) return hit.value;
-  const value = await runTrim(dir, args);
+  const value = await runRevise(dir, args);
   cache.set(dir, { key, value });
   return value;
 }
@@ -182,7 +182,7 @@ function figureFile(paper, rel) {
     if (/\.pdf$/i.test(abs)) {
       const png = insideDir(paper, abs.replace(/\.pdf$/i, '.png'));
       if (png) return png;
-      const cacheDir = path.join(os.tmpdir(), 'paper-trim-assets');
+      const cacheDir = path.join(os.tmpdir(), 'revise-paper-assets');
       fs.mkdirSync(cacheDir, { recursive: true });
       const tag = createHash('sha1').update(`${abs}:${fs.statSync(abs).mtimeMs}`).digest('hex').slice(0, 16);
       const out = path.join(cacheDir, tag);
@@ -258,7 +258,7 @@ async function runServer() {
     if (dir) cached(stateCache, dir, ['status', '--json']).then((d) => res.json(d)).catch(fail(res));
   });
 
-  // One gesture, one call: `trim.py decide` takes the inbox lock and appends the operations.
+  // One gesture, one call: `revise.py decide` takes the inbox lock and appends the operations.
   app.post('/api/decide', (req, res) => {
     const dir = need(req, res, 'body');
     if (!dir) return;
@@ -269,7 +269,7 @@ async function runServer() {
     if (!['keep', 'revert', 'accept', 'reject', 'clear'].includes(choice))
       return res.status(400).json({ error: 'choice must be keep | revert | accept | reject | clear' });
     const note = typeof req.body?.note === 'string' && req.body.note.trim() ? [`--note=${req.body.note.trim()}`] : [];
-    runTrim(dir, ['decide', ...note, '--', ...targets, choice], { json: false })
+    runRevise(dir, ['decide', ...note, '--', ...targets, choice], { json: false })
       .then(() => {
         stateCache.delete(dir);
         res.json({ ok: true });
@@ -278,7 +278,7 @@ async function runServer() {
   });
 
   // The author's own wording for one edit. Like /api/decide this only queues an
-  // operation; trim.py apply remains the only thing that writes a .tex file.
+  // operation; revise.py apply remains the only thing that writes a .tex file.
   //
   // Both routes pass the text as `--text=<value>`, not `--text <value>`: with a
   // space, argparse classifies a dash-leading value as an option and fails with
@@ -295,7 +295,7 @@ async function runServer() {
     // The span is LaTeX source, and empty is legitimate (it makes the cut a
     // deletion), so only the upper bound is worth guarding.
     if (text.length > 20000) return res.status(400).json({ error: 'text is too long for one edit' });
-    runTrim(dir, ['amend', `--text=${text}`, '--', edit], { json: false })
+    runRevise(dir, ['amend', `--text=${text}`, '--', edit], { json: false })
       .then(() => {
         stateCache.delete(dir);
         res.json({ ok: true });
@@ -314,7 +314,7 @@ async function runServer() {
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     if (!text) return res.status(400).json({ error: 'a comment needs text' });
     if (text.length > 4000) return res.status(400).json({ error: 'comment is too long' });
-    runTrim(dir, ['comment', `--text=${text}`, '--', group], { json: false })
+    runRevise(dir, ['comment', `--text=${text}`, '--', group], { json: false })
       .then(() => {
         stateCache.delete(dir);
         res.json({ ok: true });
@@ -333,7 +333,7 @@ async function runServer() {
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     if (!text) return res.status(400).json({ error: 'a note needs text' });
     if (text.length > 2000) return res.status(400).json({ error: 'note is too long' });
-    runTrim(dir, ['note', `--text=${text}`, '--', group], { json: false })
+    runRevise(dir, ['note', `--text=${text}`, '--', group], { json: false })
       .then(() => {
         stateCache.delete(dir);
         res.json({ ok: true });
@@ -344,7 +344,7 @@ async function runServer() {
   app.post('/api/apply', (req, res) => {
     const dir = need(req, res, 'body');
     if (!dir) return;
-    runTrim(dir, ['apply', '--json'])
+    runRevise(dir, ['apply', '--json'])
       .then((report) => {
         invalidate(dir);
         res.json(report);
@@ -450,7 +450,7 @@ async function runServer() {
   const announce = () => {
     const port = server.address().port;
     fs.writeFileSync(PIDFILE, JSON.stringify({ port, pid: process.pid, startedAt }));
-    console.log(`[paper-trim] daemon on http://localhost:${port} (pid ${process.pid})`);
+    console.log(`[revise-paper] daemon on http://localhost:${port} (pid ${process.pid})`);
   };
   // Prefer the conventional port; if something else holds it (a live daemon would have
   // been reused before we got here), take whatever the kernel gives us and record that.
@@ -458,7 +458,7 @@ async function runServer() {
   server.on('listening', announce);
   server.on('error', (e) => {
     if (e.code !== 'EADDRINUSE') throw e;
-    console.error(`[paper-trim] port ${DEFAULT_PORT} is taken; using a kernel-assigned port`);
+    console.error(`[revise-paper] port ${DEFAULT_PORT} is taken; using a kernel-assigned port`);
     server = app.listen(0, '127.0.0.1');
     server.on('listening', announce);
     server.on('error', (err) => {
@@ -513,12 +513,12 @@ function ensureBuilt() {
   const connectorDist = path.join(bridge, 'packages', 'connector', 'dist', 'react', 'index.js');
   if (fs.existsSync(path.join(bridge, 'package.json')) && !fs.existsSync(connectorDist)) {
     if (pm !== 'bun') throw new Error('bun is required to build webmcp-bridge/packages/connector (https://bun.sh)');
-    console.error('[paper-trim] building the webmcp-bridge connector (first run)…');
+    console.error('[revise-paper] building the webmcp-bridge connector (first run)…');
     execFileSync('bun', ['install'], { cwd: bridge, stdio: 'inherit' });
     execFileSync('bun', ['run', 'build:connector'], { cwd: bridge, stdio: 'inherit' });
   }
   if (!fs.existsSync(path.join(__dirname, 'node_modules'))) {
-    console.error('[paper-trim] installing deps (first run)…');
+    console.error('[revise-paper] installing deps (first run)…');
     execFileSync(pm, ['install'], { cwd: __dirname, stdio: 'inherit' });
   }
   // Build on the first run, and again whenever the source is newer than the build: a pull or an
@@ -549,7 +549,7 @@ function ensureBuilt() {
     }
   })();
   if (!builtAt || newest > builtAt) {
-    console.error(`[paper-trim] building the viewer (${builtAt ? 'the source changed' : 'first run'})…`);
+    console.error(`[revise-paper] building the viewer (${builtAt ? 'the source changed' : 'first run'})…`);
     execFileSync(pm, ['run', 'build'], { cwd: __dirname, stdio: 'inherit' });
   }
 }
@@ -599,7 +599,7 @@ async function main() {
       }
     }
     clearPidfile();
-    console.log('[paper-trim] stopped.');
+    console.log('[revise-paper] stopped.');
     return;
   }
 
@@ -610,7 +610,7 @@ async function main() {
   }
   const dir = validateReview(dirArg);
   if (!dir) {
-    console.error(`[paper-trim] not a review folder (no review.json): ${dirArg}`);
+    console.error(`[revise-paper] not a review folder (no review.json): ${dirArg}`);
     process.exit(1);
   }
   const daemon = await ensureDaemon();
@@ -624,9 +624,9 @@ async function main() {
     /* non-fatal */
   }
   const url = `http://localhost:${daemon.port}/?review=${encodeURIComponent(dir)}`;
-  console.log(`[paper-trim] ${url}`);
-  if (daemon.port !== DEFAULT_PORT) console.log(`[paper-trim] note: on ${daemon.port}, not the usual ${DEFAULT_PORT}`);
-  console.log(`[paper-trim] daemon pid ${daemon.pid} — stop with: node server.mjs --stop`);
+  console.log(`[revise-paper] ${url}`);
+  if (daemon.port !== DEFAULT_PORT) console.log(`[revise-paper] note: on ${daemon.port}, not the usual ${DEFAULT_PORT}`);
+  console.log(`[revise-paper] daemon pid ${daemon.pid} — stop with: node server.mjs --stop`);
   if (!argv.includes('--no-open')) {
     const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
     try {

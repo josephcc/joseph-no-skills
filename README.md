@@ -13,7 +13,7 @@ self-contained skill; install once and Claude Code auto-loads them in any repo.
 | [**`write-like-joseph`**](#-write-like-joseph--paper-prose-in-my-voice-not-an-llms) | Draft and revise academic-paper sections in my writing voice, grounded in section-by-section examples from my published papers (the examples themselves are local-only, not in the repo). |
 | [**`watch-recording`**](#-watch-recording--read-an-hour-long-meeting-you-cant-load) | "Watch" a recording that is far too large to load — read its transcript, and open only the handful of timestamp-named frames where the screen is the point. |
 | [**`thematic-analysis`**](#-thematic-analysis--braun--clarke-coding-with-the-books-kept) | Code interview transcripts the Braun & Clarke way, interview by interview, in a local review workbench: dispute a coding on the transcript, restructure the codebook by dragging, read coverage as a map, sort themes on a board, pick quotes against a live attribution spread. Every quote is copied from the transcript by script and re-verified, and coverage is computed, not estimated. |
-| [**`paper-trim`**](#-paper-trim--cut-a-paper-to-its-word-limit-and-judge-every-cut-in-the-paper) | Review every cut made to a LaTeX paper, and every further cut proposed, in a viewer that renders the whole paper with each change marked in place. Keep or revert, accept or reject, with a texcount meter against the limit; every decision stays reversible. |
+| [**`revise-paper`**](#-revise-paper--review-a-revision-of-a-paper-change-by-change-in-the-paper) | Review every change made to a LaTeX paper, and every further change proposed (a trim, an R&R, a copyedit, citation fixes, the response letter), in a viewer that renders the whole paper, and the letter beside it, with each change marked in place. Keep or revert, accept or reject, reword, or comment to have the agent revise; a texcount meter tracks the limit when there is one, and every decision stays reversible. |
 
 ---
 
@@ -274,27 +274,37 @@ parts of into your repo's `CLAUDE.md`.
 
 ---
 
-## ✂️ `paper-trim` — cut a paper to its word limit, and judge every cut in the paper
+## ✏️ `revise-paper` — review a revision of a paper, change by change, in the paper
 
 **Why I built it.** Getting a paper under a word limit with an agent means hundreds of small cuts
 and a dozen hard ones. Reading them as fragments in a chat, I could not tell which cuts hurt a
 sentence and which hard cuts the paper could afford. I wanted to read the paper itself, with every
 change marked where it sits, and decide each one there.
 
-So `paper-trim` keeps a review folder beside the paper. A trim pass the agent already made is
-imported as *cuts to keep or revert*, and harder cuts it proposes come in as *proposals to accept
-or reject* (including moves into an uncounted appendix). A local viewer renders the whole paper
-from the LaTeX, the appendix too, and marks each change in place. A meter counts with `texcount`
-the way the paper's own count is made, and shows where your decisions leave you against the
-limit. Every decision is one reversible choice of side, and only the script writes the `.tex`
-files, when you press *Write to paper*.
+It started as `paper-trim`, for that trim. The R&R that followed used it for everything else a
+revision is made of: fixes to the response letter, typos, citation fixes, paragraphs answering a
+reviewer. So it was audited for every place it assumed a change was a cut, and renamed.
+
+`revise-paper` keeps a review folder beside the paper. Changes the agent already made are imported
+as *changes to keep or revert*, and changes it proposes come in as *proposals to accept or reject*.
+A local viewer renders the whole paper from the LaTeX, the appendix too, then any document
+reviewed beside it (the response letter, kept as plain text or LaTeX), and marks each change in
+place. With a word limit, a meter counts with `texcount` the way the paper's own count is made.
+Every decision is one reversible choice of side, and only the script writes the files, when you
+press *Write to paper*.
 
 **Highlights**
 - **The whole paper, not fragments**: sections, lists, figures, tables, citation and reference
-  numbers from `main.aux`; captions, footnotes and the appendix marked as uncounted.
-- **Two kinds of decision**: cuts already made (keep/revert) and proposals (accept/reject), with
-  keyboard review (`y`/`x` decide and move on).
-- **Faithful imports**: a trim pass is replayed from git and imported only if it reproduces the
+  numbers from `main.aux`, the paper's own colours and revision markup (xcolor, changes,
+  latexdiff); with a limit, what the count leaves out is marked.
+- **Two kinds of decision**: changes already made (keep/revert) and proposals (accept/reject), with
+  keyboard review (`y`/`x` decide and move on). Reword any of them, or comment and the agent
+  replaces its proposal with a revised one.
+- **The letter beside the paper**: a response letter is reviewed in the same page, and decisions on
+  it are written into the letter's own file. A citation fix carries its `.bib` entry.
+- **Rounds remember**: a later round cannot quietly propose again what you reverted, rejected or
+  refused to add.
+- **Faithful imports**: a revision pass is replayed from git and imported only if it reproduces the
   file byte for byte.
 - **Safe writes**: edits re-anchor after outside changes, go stale when their text changes, and
   `apply` refuses to write a stale one. Reverting or rejecting after a write restores the text.

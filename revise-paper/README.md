@@ -1,8 +1,8 @@
-# Using `paper-trim`
+# Using `revise-paper`
 
 You are revising a paper: trimming it to a limit, answering reviewers, copyediting it, fixing its
 citations, writing the response letter. The agent makes the changes it is sure of and proposes the
-rest. `paper-trim` lets you judge all of them **in the paper**, the way a reader will meet them,
+rest. `revise-paper` lets you judge all of them **in the paper**, the way a reader will meet them,
 not as a list of fragments in a chat.
 
 The viewer renders the whole paper, appendix included, then any document you review beside it
@@ -71,7 +71,7 @@ toggles the final view.
 ## Commands
 
 ```bash
-T=~/.claude/skills/paper-trim/scripts/trim.py
+T=~/.claude/skills/revise-paper/scripts/revise.py
 python3 $T -d R init --paper P --title T [--budget 12000] [--document letter.txt --document-title "Response letter"]
 python3 $T -d R add-document letter.txt --title "Response letter"
 python3 $T -d R import-edits --file F --edits EDITS.json --base GITREV
@@ -82,7 +82,7 @@ python3 $T -d R decide A012 A013 keep        # or revert / accept / reject / cle
 python3 $T -d R apply [--dry-run]
 python3 $T -d R verify
 python3 $T -d R history --chain --only revert,reject
-node ~/.claude/skills/paper-trim/app/server.mjs R    # the viewer; --status, --stop
+node ~/.claude/skills/revise-paper/app/server.mjs R    # the viewer; --status, --stop
 ```
 
 ## Requirements
@@ -94,6 +94,6 @@ the viewer. The first launch installs the viewer's dependencies and builds it.
 ## Tests
 
 ```bash
-cd ~/.claude/skills/paper-trim && uv run --with pytest python -m pytest tests -q
+cd ~/.claude/skills/revise-paper && uv run --with pytest python -m pytest tests -q
 cd app && bunx vitest run && bunx tsc -b
 ```

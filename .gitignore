@@ -20,5 +20,5 @@ watch-recording-workspace/
 thematic-analysis/source/
 thematic-analysis-workspace/
 
-# paper-trim: eval/benchmark working state, like the other -workspace dirs
-paper-trim-workspace/
+# revise-paper: eval/benchmark working state, like the other -workspace dirs
+revise-paper-workspace/

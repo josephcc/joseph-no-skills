@@ -61,7 +61,7 @@ function Changed({ e }: { e: EditInfo }) {
  *
  * An edit that deletes its span has no new wording to start from, and an empty
  * box sent the author to copy the rendered page instead ("81% ... [34]"), so
- * it starts from the original's source. trim.py refuses a bare %, a printed
+ * it starts from the original's source. revise.py refuses a bare %, a printed
  * citation number or unbalanced braces in LaTeX, and the box stays open on a
  * refusal.
  */

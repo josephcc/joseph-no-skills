@@ -7,8 +7,8 @@ import type { ConfigOption } from 'webmcp-connector';
 
 import type { State, Thread } from './types';
 
-export const TRIM = 'python3 ~/.claude/skills/paper-trim/scripts/trim.py -d';
-/** Share of a round's proposals that may reopen a settled decision. Mirrors RECONSIDER_RATE in trim.py. */
+export const REVISE = 'python3 ~/.claude/skills/revise-paper/scripts/revise.py -d';
+/** Share of a round's proposals that may reopen a settled decision. Mirrors RECONSIDER_RATE in revise.py. */
 export const RECONSIDER_RATE = 0.08;
 
 export const PAGE_TOOLS = ['get_state', 'list_threads', 'open_group'] as const;
@@ -145,10 +145,10 @@ export function summaryFor(dir: string): string {
  * arrives as its own decision.
  */
 export function instructionsFor(dir: string): string {
-  const t = `${TRIM} ${dir}`;
+  const t = `${REVISE} ${dir}`;
   return [
     'You are helping the author review a revision of a LaTeX paper — a trim to a word limit, an R&R, a copyedit pass, the response letter — inside the page they are reading it in.',
-    'First, unless this thread already loaded it, load the `paper-trim` skill with the Skill tool and follow it.',
+    'First, unless this thread already loaded it, load the `revise-paper` skill with the Skill tool and follow it.',
     `Every data command is \`${t} <command>\`; write it out in full each time.`,
     'The author decides. You make changes and propose more; they keep, revert, accept, reject, or replace your wording with their own.',
     '',
@@ -161,7 +161,7 @@ export function instructionsFor(dir: string): string {
     `3. \`${t} reply <thread-id> --text "..." --resolve\` — tell them what you did, naming the new proposal id.`,
     '',
     `Before you report what a pass changed, run \`${t} reconcile --base <rev>\`: the review's records are derived, and git is what actually changed.`,
-    'Never write a file of the paper yourself. trim.py apply is the only thing that writes the paper and the documents beside it.',
+    'Never write a file of the paper yourself. revise.py apply is the only thing that writes the paper and the documents beside it.',
   ].join('\n');
 }
 

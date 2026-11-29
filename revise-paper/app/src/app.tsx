@@ -172,7 +172,7 @@ export function App() {
   // The author's own wording. It goes through the same ordered queue as a
   // decision, or an amendment and the decision it belongs to could be written
   // out of order. There is no optimistic local state: the queued text is what
-  // trim.py accepted (it may refuse it, or fit its edges to the span), so
+  // revise.py accepted (it may refuse it, or fit its edges to the span), so
   // reload both the paper and the state rather than guess. Resolves to whether
   // it was queued, so the box stays open with the author's text on a refusal.
   const onAmend = useCallback(
@@ -336,14 +336,14 @@ export function App() {
   // survive the round trip. Remembered, because it is a working preference.
   const [sideOpen, setSideOpen] = useState(() => {
     try {
-      return localStorage.getItem('paper-trim.sidebar') !== 'closed';
+      return localStorage.getItem('revise-paper.sidebar') !== 'closed';
     } catch {
       return true;   // private mode, or storage disabled
     }
   });
   useEffect(() => {
     try {
-      localStorage.setItem('paper-trim.sidebar', sideOpen ? 'open' : 'closed');
+      localStorage.setItem('revise-paper.sidebar', sideOpen ? 'open' : 'closed');
     } catch {
       /* not worth failing a render over */
     }
@@ -387,7 +387,7 @@ export function App() {
     <div className={`shell ${agentOpen ? 'with-agent' : ''}`}>
       <header className="top">
         <div className="brand">
-          <span className="logo">paper-trim</span>
+          <span className="logo">revise-paper</span>
           <span className="ttl">{st.title}</span>
         </div>
         <Meter st={st} />

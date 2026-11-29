@@ -1,4 +1,4 @@
-// The shapes `trim.py render --json` and `trim.py status --json` print. The page only reads
+// The shapes `revise.py render --json` and `revise.py status --json` print. The page only reads
 // them; every number in them is computed by the script.
 
 export type Side = 'old' | 'new';

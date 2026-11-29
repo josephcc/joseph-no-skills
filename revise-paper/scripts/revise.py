@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""paper-trim — review a revision of a paper, change by change, in the context of the whole paper.
+"""revise-paper — review a revision of a paper, change by change, in the context of the whole paper.
 
 A review folder holds a set of edits to a LaTeX paper (and to the documents beside it, such as a
 response letter) and the author's decisions on them. An edit is two texts at one anchor, `old` and
@@ -14,17 +14,17 @@ The browser never writes a file. It appends one operation per gesture to `inbox.
 the page shows that is computed — the rendered paper, word deltas, the projected count — comes
 from this script, so a number is never derived twice.
 
-    trim.py -d REVIEW init --paper DIR [--main main.tex] [--budget N] [--title T] [--document FILE ...]
-    trim.py -d REVIEW add-document FILE [--title T]
-    trim.py -d REVIEW import-edits --file F --edits EDITS.json (--base GITREV | --base-file PATH)
-    trim.py -d REVIEW import-diff --base GITREV [--files F ...]
-    trim.py -d REVIEW propose --json PROPOSALS.json
-    trim.py -d REVIEW words                    recompute every edit's word delta with texcount
-    trim.py -d REVIEW render [--json]          the whole paper as a token stream, with edit marks
-    trim.py -d REVIEW status [--json]          counts, decisions, the projected word count
-    trim.py -d REVIEW decide TARGET CHOICE [--note TEXT]
-    trim.py -d REVIEW apply [--dry-run]        write the pending decisions into the paper
-    trim.py -d REVIEW verify                   re-anchor every edit and report the stale ones
+    revise.py -d REVIEW init --paper DIR [--main main.tex] [--budget N] [--title T] [--document FILE ...]
+    revise.py -d REVIEW add-document FILE [--title T]
+    revise.py -d REVIEW import-edits --file F --edits EDITS.json (--base GITREV | --base-file PATH)
+    revise.py -d REVIEW import-diff --base GITREV [--files F ...]
+    revise.py -d REVIEW propose --json PROPOSALS.json
+    revise.py -d REVIEW words                    recompute every edit's word delta with texcount
+    revise.py -d REVIEW render [--json]          the whole paper as a token stream, with edit marks
+    revise.py -d REVIEW status [--json]          counts, decisions, the projected word count
+    revise.py -d REVIEW decide TARGET CHOICE [--note TEXT]
+    revise.py -d REVIEW apply [--dry-run]        write the pending decisions into the paper
+    revise.py -d REVIEW verify                   re-anchor every edit and report the stale ones
 """
 from __future__ import annotations
 
@@ -452,7 +452,7 @@ def texcount_batch(fragments: list[str], header: str = "") -> list[int]:
         return []
     if not shutil.which("texcount"):
         raise SystemExit("texcount is not on PATH (it ships with TeX Live)")
-    tmp = Path(tempfile.mkdtemp(prefix="paper-trim-wc-"))
+    tmp = Path(tempfile.mkdtemp(prefix="revise-paper-wc-"))
     try:
         names = []
         for i, f in enumerate(fragments):
@@ -3057,7 +3057,7 @@ def cmd_reconcile(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="trim.py", description="Review a revision of a paper, change by change, in the context of the whole paper.")
+    ap = argparse.ArgumentParser(prog="revise.py", description="Review a revision of a paper, change by change, in the context of the whole paper.")
     ap.add_argument("-d", "--dir", required=True, help="the review folder")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("init")

@@ -115,7 +115,7 @@ describe('instructions', () => {
 
   test('names the review folder in every command', () => {
     expect(text).toContain('/some/review');
-    expect(text).toContain('trim.py -d');
+    expect(text).toContain('revise.py -d');
   });
 
   test('spells out revising by replacement', () => {
@@ -138,7 +138,7 @@ describe('instructions', () => {
   });
 
   test('forbids writing the paper directly', () => {
-    expect(text).toContain('trim.py apply is the only thing that writes the paper');
+    expect(text).toContain('revise.py apply is the only thing that writes the paper');
   });
 });
 

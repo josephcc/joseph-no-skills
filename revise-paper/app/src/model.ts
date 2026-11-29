@@ -1,4 +1,4 @@
-// Pure logic: the flat token stream from `trim.py render` becomes blocks the page can draw,
+// Pure logic: the flat token stream from `revise.py render` becomes blocks the page can draw,
 // and an edit's decision becomes how each of its two sides is shown. No React here, so all
 // of it is tested in model.test.ts.
 import type { CSSProperties } from 'react';

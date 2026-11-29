@@ -1,4 +1,4 @@
-**Status:** reviewed 2026-11-29 (all five questions answered with the recommended option, no comments; D-1–D-12 locked); implementing. Commit 1 of 3 landed as 1c4fc39. The audit ran eight probes against the test fixture (§1.3), and both suites are green with the uncommitted amendment work in the tree (pytest 84, vitest 48, tsc clean).
+**Status:** implemented and verified 2026-11-29 (§8): three commits, 1c4fc39 · 0d53db0 · ffef368, nothing pushed; pytest 105, vitest 54, tsc clean. The skill is `revise-paper/` now; paths below that name `paper-trim/` and `scripts/trim.py` are as they were when this was written.
 **Date:** 2026-11-29
 **Scope:** audit `paper-trim` for everything that assumes a revision is a cut; fix what the audit finds, so the skill confirms any revision (a trim, an R&R, a copyedit pass, citation fixes, the response letter); then rename it `revise-paper`.
 **Inputs:** the whole skill, read in full: `SKILL.md`, `README.md`, `scripts/trim.py`, `app/server.mjs`, `app/src/*`, `tests/test_trim.py` · its last real use, the R&R review at `science-kg/paper/reviews-and-revision-plan/letter-review/` (40 made changes, 22 proposals, the `sources/` scripts, `main-with-letter.tex`) · the probes in §1.3
@@ -433,6 +433,17 @@ Every existing review folder, and its chain of rounds, opens unchanged. The one 
 - **A paper in another format** (Word, Markdown, Typst).
 - **Building the PDF**, or measuring line numbers from the build.
 - **Moving letter-review's `letter.tex` decisions onto `rebuttal.txt`.**
+
+## 8. What was done
+
+<check id="k-1" status="done">Commit 1 (1c4fc39): the amendment work that was in the tree, unchanged.</check>
+<check id="k-2" status="done">Commit 2 (0d53db0): [D-1](#D-1)–[D-11](#D-11), [D-13](#D-13)–[D-15](#D-15). The 21 new tests, one per probe plus the renderer and document cases, fail on the committed script and pass now; one more guards against the new rule over-blocking.</check>
+<check id="k-3" status="done">The four science-kg reviews (trim, trim-2, trim-3, letter-review) give the same status under the old and the new script: counts, 13,179 words now and projected, the same stale set. letter-review renders the same text and the same marks; with the `macros` block (written into their `review.json`, **uncommitted in science-kg**) its colours are the paper's current palette, where the page had kept an older one (revone #6e3596 → #67308A).</check>
+<check id="k-4" status="done">Checked in a headless browser on a demo review: the paper's own `\revone`, `\deleted` and `\textcolor`; the citation fix and its `.bib` entry as one decision, the `.bib` half shown as source; the preamble change with a `source` chip; a plain-text letter after the paper with its framed heading and line breaks, `81%` intact; "Revises P02" with the comment moved; the Final view without the `\deleted` text.</check>
+<check id="k-5" status="done">Commit 3 (ffef368): the rename, 35 files as renames. The old daemon stopped first, `~/.claude/skills/paper-trim` removed, `install.sh` linked `revise-paper`, the daemon restarted from the new path on 47831.</check>
+<check id="k-6" status="done">Trigger eval ([D-16](#D-16)). The skill-creator runner scored 0/20 positives and 13/13 negatives, and so did every iteration of the 2026-11-28 run on the old description, including its aggressive rewrite. It counts a trigger only when Claude picks the runner's own temporary copy (`revise-paper-skill-<id>`), while eight identical copies sit side by side and the real skill, with the same description, is installed too; picking any other one scores as a miss. So the description was checked directly instead: `claude -p` from a neutral folder on 14 of the 33 queries, stopped at its first tool call. All 11 positives (4 trim, 7 revision: R&R, the letter, typos, citations, a later round) loaded `revise-paper`; the 3 negatives did not (`write-like-joseph` for the abstract, Bash for the git diff and for the reviewer reply). Results in `revise-paper-workspace/`.</check>
+
+**Found on the way, not changed.** letter-review has 27 stale edits (A001–A036, P01.1, P02.1, P16.1), under the old script as under the new: `letter.tex` was restructured at 23:21 on 2026-11-28 (science-kg cd2894c, section headings) after those decisions were written. They are all decided and written, so this matters only if you want to revert one of them; then re-import the letter against cd2894c.
 
 ## Brief (verbatim)
 

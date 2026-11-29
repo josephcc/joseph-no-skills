@@ -53,7 +53,7 @@ export function useAgentPage(
     const pinned = loopbackDaemonUrl(new URLSearchParams(window.location.search).get('daemon'));
     const p = connect({
       ...(pinned ? { daemonUrl: pinned } : {}),
-      title: `Paper trim · ${plainName(dir.split('/').filter(Boolean).slice(-2).join('/'), 60)}`,
+      title: `Revise paper · ${plainName(dir.split('/').filter(Boolean).slice(-2).join('/'), 60)}`,
       instructions: instructionsFor(dir),
       instructionsSummary: summaryFor(dir),
       context: () => formatContext(snap()),
@@ -80,7 +80,7 @@ export function useAgentPage(
       {
         name: 'list_threads',
         description:
-          "The author's comments on decisions, open ones first: thread id, the group it is about now (a thread follows a proposal to the one that replaced it), its title, what they said, and any replies. These are what you have to answer — replace the proposal or propose over the change, then `trim.py reply <thread-id> --resolve`.",
+          "The author's comments on decisions, open ones first: thread id, the group it is about now (a thread follows a proposal to the one that replaced it), its title, what they said, and any replies. These are what you have to answer — replace the proposal or propose over the change, then `revise.py reply <thread-id> --resolve`.",
         inputSchema: NO_INPUT,
         annotations: { readOnlyHint: true },
         execute: (): { threads: ThreadRow[] } => {

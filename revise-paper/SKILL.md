@@ -1,5 +1,5 @@
 ---
-name: paper-trim
+name: revise-paper
 description: "Review a revision of a LaTeX paper with the author in control, change by change, in a local viewer that renders the whole paper (and a response letter beside it) with every change marked where it sits. Changes already made, by a trim pass, an R&R revision, a copyedit or citation fixes, are kept or reverted, and further changes you propose are accepted or rejected in context instead of read as fragments in a chat. The author can reword any change or comment to have you revise it, every decision is reversible, and only the script writes the files. A texcount meter tracks a word limit when there is one. Use when the user is revising a paper: responding to reviewers, writing or checking a response letter, trimming to a word or page limit, asking to see, confirm or revert changes that were made, wanting proposed edits to decide on, or asking how far a draft is over its limit, even if they don't name the tool."
 argument-hint: [paper folder, plus what to do: import the changes I made / propose changes / open the viewer / apply my decisions]
 allowed-tools: Read, Write, Edit, Grep, Glob, Bash(python3:*), Bash(uv:*), Bash(bun:*), Bash(node:*), Bash(texcount:*), Bash(git:*), Bash(ls:*), Bash(wc:*), Bash(grep:*)
@@ -21,8 +21,8 @@ in the paper as a reader will meet it, not as a fragment in a chat.
 A review may mix them; the machinery is the same.
 
 The work lives in a **review folder** (`review.json`, `edits.jsonl`, `groups.json`,
-`inbox.jsonl`). `scripts/trim.py` is the only thing that writes the paper's files or those data
-files. The viewer (`app/server.mjs`) reads them, and each click runs `trim.py decide`, which
+`inbox.jsonl`). `scripts/revise.py` is the only thing that writes the paper's files or those data
+files. The viewer (`app/server.mjs`) reads them, and each click runs `revise.py decide`, which
 appends one operation to `inbox.jsonl`.
 
 ## The model, in one paragraph
@@ -71,7 +71,7 @@ edit per word-level change, is the fallback for when no intent list exists — n
 ## 1. Set up a review folder
 
 ```bash
-T=~/.claude/skills/paper-trim/scripts/trim.py
+T=~/.claude/skills/revise-paper/scripts/revise.py
 python3 $T -d <paper>/revision init --paper <paper> --title "Short name" [--budget 12000] \
   [--document reviews/rebuttal.txt --document-title "Response letter"]
 ```
@@ -256,7 +256,7 @@ What the Asterism R&R settled (2026-11-28), as the defaults:
 ## 6. Open the viewer
 
 ```bash
-node ~/.claude/skills/paper-trim/app/server.mjs <review-folder>
+node ~/.claude/skills/revise-paper/app/server.mjs <review-folder>
 ```
 
 The first run installs and builds the app with bun, and it rebuilds whenever its source is newer

@@ -14,7 +14,7 @@ SKILLS=(
   write-like-joseph
   watch-recording
   thematic-analysis
-  paper-trim
+  revise-paper
 )
 
 mkdir -p "${DEST_DIR}"
@@ -66,6 +66,6 @@ echo "  thematic-analysis: uv (runs scripts/ta.py with pyyaml), pdftotext (brew 
 echo "                     and the Braun & Clarke 2006 PDF dropped in thematic-analysis/source/"
 echo "                     (not distributed); bun/node for the review workbench (app/) and the"
 echo "                     interactive-plan viewer. First \`ta.py open\` installs deps + builds it."
-echo "  paper-trim       : python3 3.10+ (stdlib only), texcount (TeX Live) for word counts, pdftoppm"
+echo "  revise-paper     : python3 3.10+ (stdlib only), texcount (TeX Live) for word counts, pdftoppm"
 echo "                     (brew install poppler) for PDF figures, bun/node for the viewer (app/). The"
 echo "                     first \`node app/server.mjs <review-folder>\` installs deps + builds it."
