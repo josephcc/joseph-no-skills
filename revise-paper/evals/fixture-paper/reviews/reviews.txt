@@ -1,0 +1,27 @@
+CHI 2027 Papers — Submission 1234
+Marginalia: Surfacing Disagreement While Reading Scientific Literature
+
+Recommendation: Revise and resubmit
+
+====================
+1AC (meta-review)
+====================
+The reviewers agree the problem is important and the system is well motivated. The main concerns are the reporting of the study (R2), missing related work (R2), and the thin treatment of the formative study (R1). A revision should report the alignment threshold and how it was chosen, add the missing related work, and say more about what label errors did to participants' trust.
+
+====================
+R1
+====================
+The contribution list promises "a formative study of how 9 researchers judge whether a claim is still believed", but I could not find this study anywhere in the paper. Either describe it (participants, method, findings) or drop it from the contributions.
+
+The figure is a placeholder; the final version needs a real screenshot.
+
+====================
+R2
+====================
+R2.1 The study section never says how many people took part. The abstract says 14, and the results mention "10 of 14", but Section 5.1 should state the number and how participants were recruited.
+
+R2.2 Related work is missing Threddy (Kang et al., UIST 2022), which also organises literature around the sentences that cite a paper. The authors should say how Marginalia differs.
+
+R2.3 The response aligner attaches a citing sentence "when its score exceeds a threshold chosen on a held-out set". What is the threshold, how large was the held-out set, and how accurate is the alignment on it? Without this I cannot judge how often a margin card shows a response to the wrong claim.
+
+R2.4 Two participants stopped trusting the colours after one mistake. This deserves more than a sentence in the limitations: what does it mean for the design?

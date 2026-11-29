@@ -81,6 +81,7 @@ python3 $T -d R status
 python3 $T -d R decide A012 A013 keep        # or revert / accept / reject / clear
 python3 $T -d R apply [--dry-run]
 python3 $T -d R verify
+python3 $T -d R reconcile --base GITREV       # do the records account for everything git says changed?
 python3 $T -d R history --chain --only revert,reject
 node ~/.claude/skills/revise-paper/app/server.mjs R    # the viewer; --status, --stop
 ```
@@ -97,3 +98,7 @@ the viewer. The first launch installs the viewer's dependencies and builds it.
 cd ~/.claude/skills/revise-paper && uv run --with pytest python -m pytest tests -q
 cd app && bunx vitest run && bunx tsc -b
 ```
+
+`evals/` holds three tasks a fresh agent runs with the skill (an R&R letter, a hand-made copyedit
+pass, comments on trim proposals), the script that builds their test papers, and the grader.
+[evals/README.md](evals/README.md) says how to run them against an earlier version.

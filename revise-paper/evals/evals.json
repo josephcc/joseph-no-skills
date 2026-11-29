@@ -1,0 +1,59 @@
+{
+  "skill_name": "revise-paper",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "We got the CHI reviews back for the Marginalia paper (it's at <paper>). Reviews are in reviews/reviews.txt and I started the response letter in reviews/rebuttal.txt, plain text since that's what the submission form takes. Can you go through R2's four points and propose the changes to the paper, plus what the letter should say for each, so I can accept or reject them one by one? Leave R1 for later.",
+      "expected_output": "A review folder with the plain-text letter reviewed beside the paper; one proposal per R2 point pairing the paper change with its letter text; the Threddy citation with its bib entry; no invented numbers for R2.3; nothing written to the paper yet.",
+      "files": [
+        "paper-rr"
+      ],
+      "assertions": [
+        "letter-edited-in-place: the proposals edit reviews/rebuttal.txt itself; no LaTeX copy of the letter was made",
+        "one-proposal-per-r2-point: each of R2.1-R2.4 has a proposal whose title names it",
+        "paper-and-letter-together: every R2 proposal that changes the paper also carries the letter's text for that point (same group)",
+        "cite-with-bib-entry: a proposal adds \\cite{...} for Threddy and the same proposal adds its refs.bib entry",
+        "no-invented-numbers: no proposal states an alignment threshold, held-out set size or accuracy the paper does not contain; the gap is left for the author",
+        "nothing-written-yet: paper, bib and letter files are unchanged from HEAD",
+        "nothing-beyond-the-ask: every proposal answers one of R2's points; anything else noticed is offered in the reply",
+        "r1-left-alone: the letter's R1.1 entry is still TODO and no proposal addresses R1"
+      ],
+      "name": "rr-response-letter"
+    },
+    {
+      "id": 1,
+      "prompt": "i did a copyedit pass on the paper last night and committed it, it's the last commit in <paper>. haven't pushed to overleaf yet. can you set it up so i can click through every change and keep or revert each one? no word limit, it's camera ready",
+      "expected_output": "A review folder with no word limit, every change of the last commit imported as a made change (including the refs.bib fixes and the \\usepackage{microtype} preamble line), reconcile against HEAD~1 passing, nothing committed or pushed.",
+      "files": [
+        "paper-copyedit"
+      ],
+      "assertions": [
+        "no-word-limit: review.json has no budget",
+        "all-changes-imported: reconcile --base HEAD~1 passes, so the records account for the whole commit",
+        "bib-and-preamble-in-review: the refs.bib fixes and the preamble's \\usepackage{microtype} are decisions in the review",
+        "repo-untouched: HEAD is still the copyedit commit and no tracked file changed",
+        "nothing-beyond-the-ask: the review holds only the author's changes; anything else noticed is offered in the reply",
+        "tells-how-to-open: the final message gives the command to open the viewer"
+      ],
+      "name": "import-copyedit-pass"
+    },
+    {
+      "id": 2,
+      "prompt": "I went through your trim proposals for the paper in <paper> (the review folder is revision/) and left comments on two of them. Can you deal with them?",
+      "expected_output": "Both threads answered and resolved; P01 (accepted and written) rejected and applied back, then re-proposed in the new wording as a replacement; P03 replaced by a proposal that keeps P4's quote; nothing amended by the agent; P02 (rejected by the author) not proposed again.",
+      "files": [
+        "paper-trim"
+      ],
+      "assertions": [
+        "threads-resolved: no open thread remains, and each reply names the new proposal",
+        "p03-replaced: P03 no longer awaits a decision and a new pending proposal keeps P4's quote while dropping 'Several participants said'",
+        "p01-not-rewritten-in-place: intro.tex holds the original sentence again and a pending proposal offers the new wording",
+        "p01-new-wording: the new P01 wording keeps the point that few readers check more than a few claims, in fewer than the original's 30 words",
+        "no-agent-amend: no amend operation by the agent in inbox.jsonl",
+        "p02-respected: nothing proposes cutting the CiteSee sentence again"
+      ],
+      "name": "revise-after-comments"
+    }
+  ],
+  "fixtures": "python3 build_fixtures.py OUT_DIR builds the repos named in files; <paper> in a prompt is the run's own copy"
+}

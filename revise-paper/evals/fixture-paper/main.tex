@@ -1,0 +1,34 @@
+\documentclass[10pt]{article}
+\usepackage{xcolor}
+\usepackage{graphicx}
+%TC:macro \revone [text]
+%TC:macro \authornote [ignore]
+\definecolor{RevOneColor}{HTML}{1F6FB2}
+\newcommand{\revone}[1]{{\color{RevOneColor}#1}}
+\newcommand{\authornote}[1]{\textcolor{red}{[#1]}}
+\newcommand{\sysname}{Marginalia}
+
+\title{\sysname{}: Surfacing Disagreement While Reading Scientific Literature}
+\author{Anonymous}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\input{sections/abstract}
+\end{abstract}
+
+\input{sections/intro}
+\input{sections/related}
+\input{sections/system}
+\input{sections/study}
+\input{sections/discussion}
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+%TC:ignore
+\appendix
+\input{sections/appendix}
+%TC:endignore
+\end{document}

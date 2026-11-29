@@ -1,0 +1,17 @@
+\section{The \sysname{} System}
+\label{sec:system}
+
+\sysname{} has three parts: a claim extractor, a response aligner, and the reading interface (Figure~\ref{fig:interface}).
+
+\paragraph{Claim extraction.} We split each paper into sentences and keep those that a classifier marks as stating a finding. The classifier was fine-tuned on 2,400 sentences labelled by two annotators, who agreed on 87\% of them.
+
+\paragraph{Response alignment.} For every paper that cites the one being read, we retrieve the sentence containing the citation and the sentence after it. A cross-encoder scores each citing sentence against each extracted claim, and we attach a citing sentence to the highest-scoring claim when its score exceeds a threshold chosen on a held-out set. A second model labels the attached sentence as supporting, qualifying or contradicting.
+
+\paragraph{Reading interface.} Claims with at least one response are underlined, coloured by the most critical response they received. Clicking a claim opens a margin card listing the responses, grouped by label, each with its source and year. The reader can filter the cards to show only contradicting responses.
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox{0.9\linewidth}{\centering Interface screenshot}}
+\caption{The \sysname{} reading interface. A contested claim is underlined in orange; its margin card lists two contradicting responses.}
+\label{fig:interface}
+\end{figure}

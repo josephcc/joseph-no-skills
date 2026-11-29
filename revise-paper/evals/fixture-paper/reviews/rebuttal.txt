@@ -1,0 +1,25 @@
+Response to the reviewers
+Submission 1234: Marginalia: Surfacing Disagreement While Reading Scientific Literature
+==========
+
+We thank the reviewers and the AC for their careful reading. Below we respond to each point and say what changed in the paper. Changed text in the revised paper is shown in blue.
+
+==========
+Response to R1
+==========
+
+R1.1 (formative study): TODO
+
+R1.2 (figure): The final version will include a screenshot of the interface.
+
+==========
+Response to R2
+==========
+
+R2.1 (number of participants): TODO
+
+R2.2 (Threddy): TODO
+
+R2.3 (alignment threshold): TODO
+
+R2.4 (trust after label errors): TODO
