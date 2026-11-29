@@ -746,6 +746,96 @@ def test_amending_twice_keeps_the_agents_original_not_the_first_amendment(paper:
     assert e["new"] == "to order" and e["new_was"] == "to organize"
 
 
+# What the author types is raw LaTeX, but the easiest thing to copy is the
+# rendered page. Wording copied that way once reached a paper as
+# "literature.In a survey of 816 authors, 81% reported ... [34]." — the bare %
+# commented out the rest of the line. amend checks it before queueing it.
+CITED = "Authors describe \\emph{methods} and \\cpt{results}~\\cite{k1,k2}"
+
+
+def amend_ops(review: Path) -> list[dict]:
+    return [o for o in trim.Review(review).inbox() if o.get("op") == "amend"]
+
+
+def test_amend_refuses_a_bare_percent(paper: Path, review: Path, capsys):
+    gid = a_proposal(review, old=CITED, new="")
+    assert amend(review, f"{gid}.1", "Authors report 81% of results~\\cite{k1,k2}") != 0
+    assert "\\%" in capsys.readouterr().err
+    assert not amend_ops(review)
+
+
+def test_amend_refuses_a_citation_number_copied_from_the_page(paper: Path, review: Path, capsys):
+    gid = a_proposal(review, old=CITED, new="")
+    assert amend(review, f"{gid}.1", "Authors describe methods and results [1, 2]") != 0
+    assert "\\cite{k1,k2}" in capsys.readouterr().err   # it names the keys to use
+    assert not amend_ops(review)
+
+
+def test_amend_refuses_braces_that_no_longer_balance(paper: Path, review: Path):
+    gid = a_proposal(review, old=CITED, new="")
+    assert amend(review, f"{gid}.1", "Authors describe \\emph{methods~\\cite{k1,k2}") != 0
+    assert not amend_ops(review)
+
+
+def test_amend_takes_valid_latex_with_an_escaped_percent_and_a_cite(paper: Path, review: Path):
+    gid = a_proposal(review, old=CITED, new="")
+    assert amend(review, f"{gid}.1", "Authors describe 81\\% of \\emph{methods}~\\cite{k1,k2}") == 0
+    assert amend_ops(review)[-1]["args"]["text"] == "Authors describe 81\\% of \\emph{methods}~\\cite{k1,k2}"
+
+
+def test_amend_keeps_the_whitespace_at_the_edges_of_the_span(paper: Path, review: Path):
+    # The span starts with a space the author cannot see in the box, and a
+    # newline they leave at the end could open a paragraph after the span.
+    gid = a_proposal(review, old=" to better organize the work", new="")
+    assert amend(review, f"{gid}.1", "to arrange the work\n") == 0
+    assert amend_ops(review)[-1]["args"]["text"] == " to arrange the work"
+    decide(review, gid, "accept")
+    apply(review)
+    assert "survey is to arrange the work that came" in (paper / "intro.tex").read_text()
+
+
+def test_amending_an_insertion_keeps_its_blank_lines(paper: Path, review: Path):
+    props = review / "ins.json"
+    props.write_text(json.dumps([{"title": "add", "why": "x", "edits": [
+        {"file": "intro.tex", "before": "\\rev{A highlighted", "insert": "A new paragraph.\n\n"}]}]))
+    assert trim.main(["-d", str(review), "propose", "--json", str(props), "--no-words"]) == 0
+    eid = next(e["id"] for e in load_edits(review).values() if e["kind"] == "proposed")
+    assert amend(review, eid, "A shorter one.\n\n") == 0
+    assert amend_ops(review)[-1]["args"]["text"] == "A shorter one.\n\n"
+
+
+def test_an_empty_amendment_is_still_a_deletion(paper: Path, review: Path):
+    gid = a_proposal(review, old=" to better organize the work", new=" to sort the work")
+    assert amend(review, f"{gid}.1", "") == 0
+    assert amend_ops(review)[-1]["args"]["text"] == ""
+
+
+def test_the_page_shows_a_queued_amendment_before_it_is_written(paper: Path, review: Path):
+    # Drawn from the records alone, "Use this" looked like it did nothing until
+    # Write to paper, and the author saved the same wording four times.
+    gid = a_proposal(review)
+    eid = f"{gid}.1"
+    assert amend(review, eid, "People describe") == 0
+    e = trim.render(trim.Review(review))["edits"][eid]
+    assert e["new_src"] == "People describe" and e["amend_pending"] is True
+    assert e["new_was"] == "Writers describe"                  # the agent's wording, still shown
+    assert load_edits(review)[eid]["new"] == "Writers describe"  # nothing written yet
+    apply(review)
+    e = trim.render(trim.Review(review))["edits"][eid]
+    assert e["new_src"] == "People describe" and e["amend_pending"] is False
+
+
+def test_state_names_queued_amendments_so_the_page_knows_to_redraw(paper: Path, review: Path):
+    gid = a_proposal(review)
+    eid = f"{gid}.1"
+    assert trim.status(trim.Review(review))["amends_pending"] == {}
+    amend(review, eid, "People describe")
+    op = amend_ops(review)[-1]["id"]
+    assert trim.status(trim.Review(review))["amends_pending"] == {eid: op}
+    apply(review)
+    assert trim.status(trim.Review(review))["amends_pending"] == {}
+
+
 # ---------------------------------------------------------------------------------------------
 # [B] comments on a proposal, for the agent to revise it
 # ---------------------------------------------------------------------------------------------

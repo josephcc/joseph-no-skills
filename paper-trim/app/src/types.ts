@@ -125,6 +125,8 @@ export interface EditInfo {
   new_src: string;
   /** The agent's wording, kept once the author has replaced it. */
   new_was: string | null;
+  /** The new side is the author's queued wording: shown now, written (and counted) on Write to paper. */
+  amend_pending?: boolean;
 }
 
 export interface Reply { by: string; at: string | null; text: string }
@@ -190,6 +192,8 @@ export interface State {
   pending: number;
   /** [B] comment threads still waiting on the agent. */
   threads: number;
+  /** Edit id -> op id of its latest queued amendment. The paper shows queued wording, so a change here redraws it. */
+  amends_pending?: Record<string, string>;
 }
 
 export interface ApplyReport {

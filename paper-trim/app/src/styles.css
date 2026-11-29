@@ -936,3 +936,6 @@ kbd {
 }
 .model-pick select:disabled { color: #93a1a8; background: #f4f6f7; }
 .model-err { font-size: 11px; color: #b42318; }
+
+.amend-queued { color: #8a5a00; }
+.amend-note code { font-size: 11px; }

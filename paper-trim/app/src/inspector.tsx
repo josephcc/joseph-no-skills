@@ -58,26 +58,40 @@ function Changed({ e }: { e: EditInfo }) {
  *
  * The box holds raw LaTeX, not rendered text: a span can carry \cite, \ref
  * and macros, and editing the rendered form would silently drop them.
+ *
+ * A cut that deletes its span has no new wording to start from, and an empty
+ * box sent the author to copy the rendered page instead ("81% ... [34]"), so
+ * it starts from the original's source. trim.py refuses a bare %, a printed
+ * citation number or unbalanced braces, and the box stays open on a refusal.
  */
-function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edit: string, text: string) => void }) {
+function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edit: string, text: string) => Promise<boolean> }) {
+  const seed = e.new_src !== '' ? e.new_src : e.old_src;
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState(e.new_src);
+  const [text, setText] = useState(seed);
   useEffect(() => {
-    setText(e.new_src);
+    setText(seed);
     setOpen(false);
-  }, [e.id, e.new_src]);
+  }, [e.id, seed]);
   // Stale means it is not where it says it is; amending would write into the
   // wrong span. Hidden (inside an accepted proposal) is worse: rewriting `new`
   // while it is hidden strands it for good, so apply refuses — don't offer it.
   if (e.stale || e.inside) return null;
+  const queued = e.amend_pending ? (
+    <p className="amend-note amend-queued">
+      Your wording is queued. It goes into the paper, and the word count updates, when you Write to paper.
+    </p>
+  ) : null;
   if (!open) {
     return (
-      <button className="link amend-open" onClick={() => setOpen(true)} title="Replace this wording with your own">
-        Use my wording…
-      </button>
+      <>
+        {queued}
+        <button className="link amend-open" onClick={() => setOpen(true)} title="Replace this wording with your own">
+          Use my wording…
+        </button>
+      </>
     );
   }
-  const changed = text !== e.new_src;
+  const changed = text !== seed;
   return (
     <div className="amend">
       <textarea
@@ -88,15 +102,25 @@ function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edi
         onChange={(ev) => setText(ev.target.value)}
         aria-label="Your wording for this edit, as LaTeX"
       />
+      <p className="amend-note">
+        LaTeX source, not the page: write <code>\%</code> for a percent sign and keep <code>\cite{'{…}'}</code> for a
+        citation.
+      </p>
       <div className="amend-actions">
-        <button className="btn yes" disabled={busy || !changed} onClick={() => { onAmend(e.id, text); setOpen(false); }}>
+        <button
+          className="btn yes"
+          disabled={busy || !changed}
+          onClick={async () => {
+            if (await onAmend(e.id, text)) setOpen(false);
+          }}
+        >
           Use this
         </button>
-        <button className="btn ghost" disabled={busy} onClick={() => { setText(e.new_src); setOpen(false); }}>
+        <button className="btn ghost" disabled={busy} onClick={() => { setText(seed); setOpen(false); }}>
           Cancel
         </button>
       </div>
-      {e.new_was != null && <p className="amend-note">The agent had: {e.new_was}</p>}
+      {e.new_was != null && <p className="amend-note">The agent had: {e.new_was === '' ? '(a deletion)' : e.new_was}</p>}
     </div>
   );
 }
@@ -227,7 +251,7 @@ function Reconsidered({ info }: { info: NonNullable<Doc['groups'][number]['recon
   );
 }
 
-function EditBox({ e, multi, busy, onAmend }: { e: EditInfo; multi: boolean; busy: boolean; onAmend: (edit: string, text: string) => void }) {
+function EditBox({ e, multi, busy, onAmend }: { e: EditInfo; multi: boolean; busy: boolean; onAmend: (edit: string, text: string) => Promise<boolean> }) {
   const insert = e.kind === 'proposed' && !e.old_runs.length;
   return (
     <div className="ebox">
@@ -268,7 +292,7 @@ export function Inspector(props: {
   section: string;
   busy: boolean;
   onDecide: (gid: string, choice: string) => void;
-  onAmend: (edit: string, text: string) => void;
+  onAmend: (edit: string, text: string) => Promise<boolean>;
   onComment: (gid: string, text: string) => void;
   onNote: (gid: string, text: string) => void;
   onNext: () => void;

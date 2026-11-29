@@ -173,6 +173,54 @@ def locked(folder: Path, name: str, timeout: float = 5.0, whose: str = "another 
 # finding text in live (uncommented) LaTeX
 # =============================================================================================
 _UNESCAPED_PCT = re.compile(r"(?<!\\)%")
+# "[34]" or "[3, 7]" or "[3–5]": a citation as the PDF prints it, which LaTeX
+# would print literally. Text copied from a rendered page carries these.
+_RENDERED_CITE = re.compile(r"\[\d+(?:\s*[,\u2013-]\s*\d+)*\]")
+_CITE_KEYS = re.compile(r"\\cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]*)\}")
+
+
+def _fit_boundaries(old: str, new: str) -> str:
+    """Give an author's wording the whitespace at the edges of the span it replaces.
+
+    The span often starts with the space after the previous sentence, and the
+    author cannot see it in a text box, so ``literature.In a survey`` happens.
+    A newline they leave at the end can meet the one after the span and open a
+    new paragraph. Empty wording is a deletion and is kept exactly as given, and
+    so is wording for an insertion, whose blank lines are part of what it adds.
+    """
+    if not new.strip() or not old:
+        return new
+    lead = old[: len(old) - len(old.lstrip())]
+    trail = old[len(old.rstrip()):]
+    return lead + new.strip() + trail
+
+
+def _brace_depth(s: str) -> int:
+    """Net { minus } in s, not counting escaped \\{ and \\}."""
+    s = re.sub(r"\\[{}]", "", s)
+    return s.count("{") - s.count("}")
+
+
+def _amendment_problems(old: str, new: str) -> list[str]:
+    """What in an author's wording would break the paper once written. Empty = fine.
+
+    The text box holds raw LaTeX, but what is easiest to copy is the rendered
+    page, so the failures are the ones rendering hides.
+    """
+    out = []
+    if _UNESCAPED_PCT.search(new):
+        out.append("a bare % starts a LaTeX comment, which drops the rest of the line from the paper; "
+                   "write \\% for a percent sign")
+    keys = [k.strip() for m in _CITE_KEYS.finditer(old) for k in m.group(1).split(",") if k.strip()]
+    if keys:
+        for m in _RENDERED_CITE.finditer(new):
+            if m.group(0) not in old:
+                out.append(f"{m.group(0)} is a citation as the PDF prints it, and LaTeX would print it literally; "
+                           f"write \\cite{{{','.join(dict.fromkeys(keys))}}}")
+                break
+    if _brace_depth(new) != _brace_depth(old):
+        out.append("its { and } do not balance the way the original span's do, which breaks the build")
+    return out
 
 
 def live_positions(text: str, needle: str) -> list[int]:
@@ -584,6 +632,11 @@ def status(rv: Review, words_now: int | None = None) -> dict:
         "pending": sum(1 for g in out_groups.values() if g["pending"]),
         # comment threads still waiting on the agent ([B])
         "threads": len(open_threads(inbox_now)),
+        # edit id -> the op id of its latest queued amendment. The rendered
+        # paper shows queued wording, so the page re-fetches it when this
+        # changes, even when only the inbox moved (an amendment from the shell).
+        "amends_pending": {str(o.get("target")): o.get("id") for o in inbox_now
+                           if o.get("op") == "amend" and o.get("status") == "pending"},
     }
 
 
@@ -1599,9 +1652,16 @@ def render(rv: Review) -> dict:
         raise SystemExit(f"no {rv.main} in {rv.paper}")
     start, end = document_span(main_src)
     tokens = Parser(main_src[start:end], ctx, rv.main).parse()
+    # An amendment waits in the inbox until `apply`, but the author has to see
+    # it the moment they save it: drawn from `new` alone, "Use this" looked like
+    # it did nothing, and the same wording was saved four times over.
+    queued = _amendments(rv.inbox())
     out_edits = {}
     for e in edits:
         t = texts.get(e["file"], "")
+        q = queued.get(e["id"])
+        if q is not None:
+            e = {**e, "new": q, "new_was": e["new"] if e.get("new_was") is None else e["new_was"]}
         out_edits[e["id"]] = {
             "id": e["id"], "group": e["group"], "kind": e["kind"], "file": e["file"], "side": e["side"],
             "why": e.get("why", ""), "words": e.get("words"), "counted": e.get("counted", True), "inside": e.get("inside"),
@@ -1613,6 +1673,9 @@ def render(rv: Review) -> dict:
             # `amend` expects back. `new_was` is the agent's text once the
             # author has replaced it, so the page can still show what it was.
             "old_src": e["old"], "new_src": e["new"], "new_was": e.get("new_was"),
+            # The new side shown is the author's queued wording, not yet in the
+            # records or the paper; the word count catches up on Write to paper.
+            "amend_pending": q is not None,
         }
     return {"title": rv.title, "budget": rv.budget, "paper": str(rv.paper), "files": files,
             "tokens": tokens, "edits": out_edits, "groups": groups}
@@ -2000,11 +2063,22 @@ def cmd_amend(args) -> int:
         print(f"{args.edit} is hidden inside accepted proposal {ed['inside']}; "
               "reject that proposal first, then amend it", file=sys.stderr)
         return 1
+    # Checked here, when it is queued, because nothing later looks at the text
+    # before `apply` writes it into the paper. The author's wording reached a
+    # paper (and its git remote) once as "81% ... [34]." — copied from the
+    # rendered page, so the bare % commented out the rest of the line.
+    text = _fit_boundaries(ed["old"], args.text)
+    problems = _amendment_problems(ed["old"], text)
+    if problems:
+        print(f"{args.edit}: not queued, because this wording would break the paper:", file=sys.stderr)
+        for p in problems:
+            print(f"  - {p}", file=sys.stderr)
+        return 1
     with locked(rv.dir, INBOX_LOCK):
         inbox = rv.inbox()
         n = max([int(op["id"].split("-")[1]) for op in inbox if re.fullmatch(r"op-\d+", str(op.get("id", "")))] + [0])
         inbox.append({"id": f"op-{n + 1:04d}", "at": now(), "by": args.by, "op": "amend",
-                      "target": args.edit, "args": {"text": args.text}, "note": args.note,
+                      "target": args.edit, "args": {"text": text}, "note": args.note,
                       "status": "pending"})
         write_jsonl(rv.inbox_path, inbox)
     return 0

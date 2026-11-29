@@ -73,13 +73,20 @@ export function App() {
 
   const fail = useCallback((e: unknown) => setMsg({ text: String((e as Error)?.message ?? e), kind: 'error' }), []);
   const loadDoc = useCallback(() => getDoc().then(setDoc), []);
+  // The rendered paper shows queued amendments, which live in the inbox. A
+  // change there alone does not redraw the paper (decisions do not need it),
+  // so redraw when the queued amendments change, wherever they came from.
+  const amendsSeen = useRef<string | null>(null);
   const loadState = useCallback(
     () =>
       getState().then((s) => {
         setSt(s);
         setLocal({});
+        const sig = JSON.stringify(s.amends_pending ?? {});
+        if (amendsSeen.current !== null && amendsSeen.current !== sig) loadDoc().catch(fail);
+        amendsSeen.current = sig;
       }),
-    [],
+    [loadDoc, fail],
   );
 
   useEffect(() => {
@@ -164,18 +171,22 @@ export function App() {
 
   // The author's own wording. It goes through the same ordered queue as a
   // decision, or an amendment and the decision it belongs to could be written
-  // out of order. There is no optimistic local state: the new text only exists
-  // once trim.py has written it, so reload rather than guess.
+  // out of order. There is no optimistic local state: the queued text is what
+  // trim.py accepted (it may refuse it, or fit its edges to the span), so
+  // reload both the paper and the state rather than guess. Resolves to whether
+  // it was queued, so the box stays open with the author's text on a refusal.
   const onAmend = useCallback(
-    async (edit: string, text: string) => {
+    async (edit: string, text: string): Promise<boolean> => {
       try {
         await inOrder(() => amend(edit, text));
-        await loadState();
+        await Promise.all([loadDoc(), loadState()]);
+        return true;
       } catch (e) {
         fail(e);
+        return false;
       }
     },
-    [loadState, fail, inOrder],
+    [loadDoc, loadState, fail, inOrder],
   );
 
   // [B] a comment is a question for the agent, not a decision, so it does not
@@ -453,7 +464,7 @@ export function App() {
           section={selected && firstEdit[selected] ? sec[firstEdit[selected]] ?? '' : ''}
           busy={busy}
           onDecide={(gid, choice) => void onDecide(gid, choice)}
-          onAmend={(edit, text) => void onAmend(edit, text)}
+          onAmend={onAmend}
           onComment={(gid, text) => void onComment(gid, text)}
           onNote={(gid, text) => void onNote(gid, text)}
           onNext={goNext}

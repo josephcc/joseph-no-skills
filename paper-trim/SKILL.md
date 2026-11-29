@@ -231,6 +231,16 @@ wrote. `amend EDIT --text "..."` does the same from the shell. An edit hidden
 inside an accepted proposal cannot be amended until that proposal is rejected —
 its text is not in the paper to change.
 
+An amendment is queued, not written: the page shows it at once (marked queued),
+but it reaches the paper, and the word count, only on `apply`. `amend` refuses
+wording that would break the paper — a bare `%`, a citation number as the PDF
+prints it (`[34]` where the span has a `\cite`), braces that no longer balance —
+and gives the wording the whitespace at the edges of the span it replaces. Those
+failures all come from copying the rendered page, so for a cut that deletes its
+span the box starts from the original's LaTeX rather than empty. To reword a
+proposal yourself, amend it: `propose` refuses a second proposal over the same
+span, even a rejected one.
+
 **They comment on a proposal**, and that is a thread waiting on you:
 
 ```bash
