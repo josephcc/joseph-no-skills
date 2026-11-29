@@ -12,6 +12,12 @@ copyediting it, fixing its citations, writing the response letter. **The author 
 in.** You make changes and propose more, but each one is theirs to keep or undo, and they judge it
 in the paper as a reader will meet it, not as a fragment in a chat.
 
+**What they asked for is the review.** Asked to set up their own pass, or to fix R2's points, load
+exactly that. What you notice beyond it (a typo next door, spellings their pass missed, a venue
+name to match) goes in your reply as a short list they can say yes to, and nothing of it goes
+in the review until they do: a proposal they did not ask for, mixed into their pass, is one more
+decision to make before they reach the ones they came for.
+
 | The pass | What it is | Read |
 |---|---|---|
 | Trim to a limit | cuts, moves into an uncounted appendix, against a word budget | §5.1 |
@@ -59,20 +65,27 @@ So the working order is:
    against git rather than trusted.
 4. **`reconcile --base <rev>` before reporting anything** — a word count, an audit, a summary of
    what a pass did. It reverse-applies every made change and checks the result is the base, byte
-   for byte. It is the only thing standing between "what the records say" and "what git says".
+   for byte, and checks that every other file of the revision is unchanged. It is the only thing
+   standing between "what the records say" and "what git says".
 5. The author decides, then **push**.
 
 Use the word-level diff for *auditing* and the group for *deciding*. A rewritten sentence is
 several word-level changes but one thought: reverting half of "interactively progress from
 exploring existing ideas from the literature **and**" → "move from exploring ideas in the
-literature **to**" leaves ungrammatical text. Hence `import-diff --base <rev>`, which makes one
-edit per word-level change, is the fallback for when no intent list exists — never the default.
+literature **to**" leaves ungrammatical text.
+
+**When the author made the changes** (by hand, in Overleaf, a commit they ask you to set up for
+review), there is no list to import, so write one: read `git diff <base>`, make one entry per
+thought (a reworded clause is one entry, two typos in a sentence are two), slice every `old` and
+`new` from the two versions by script, give each a `why`, and import it with `import-edits`, one
+file at a time. Start at step 3 above; their commit is the restore point. `import-diff --base
+<rev>` does the same mechanically, one edit per change (changes a word or two apart in one clause
+are merged), and is the fallback for a pass too large to list.
 
 ## 1. Set up a review folder
 
 ```bash
-T=~/.claude/skills/revise-paper/scripts/revise.py
-python3 $T -d <paper>/revision init --paper <paper> --title "Short name" [--budget 12000] \
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d <paper>/revision init --paper <paper> --title "Short name" [--budget 12000] \
   [--document reviews/rebuttal.txt --document-title "Response letter"]
 ```
 
@@ -89,9 +102,11 @@ Put the folder next to the paper (or anywhere: `review.json` stores a relative p
 is a git clone of a shared editor (Overleaf), do not commit the folder without asking. It is
 working state.
 
-Then **read the preamble and check the page draws the paper's own macros** (see "Drawing the
-paper's own macros" below). A revision's colour macros are the commonest thing it cannot read for
-itself.
+Then **read the preamble and check the page draws the paper's own macros.** It reads xcolor,
+soul/ulem, the changes package, latexdiff and any `\newcommand` built from those by itself; a
+macro made with `\csname` or drawn with TikZ shows as plain text until you give it a rule in
+`review.json`. When one does, read [references/macros.md](references/macros.md) for the rules. A
+revision's colour macros are the commonest thing it cannot read for itself.
 
 ## 2. Import changes that were already made
 
@@ -100,15 +115,15 @@ Two ways, both checked:
 - **From the edit lists the pass used** (best: one decision per intended edit, with its reason).
   Each list is a JSON array of `[old, new]` or `{"old", "new", "why"}`, applied in order:
   ```bash
-  python3 $T -d R import-edits --file 400-system.tex --edits pass1-system.json --base <git-rev> [--skip-missing]
+  python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R import-edits --file 400-system.tex --edits pass1-system.json --base <git-rev> [--skip-missing]
   ```
   The script replays the list on the file at `<git-rev>` and refuses to import unless the result
   is byte-identical to the file now. An edit made inside an earlier edit's new text is composed
   into it. `--skip-missing` replays a pass that skipped an edit it could not place. The file may
   be a `.bib` or the response letter as well as a `.tex` file.
-- **From git** when no lists exist: `import-diff --base <git-rev>` makes one applied edit per
-  word-level change in every file the paper renders, the documents beside it, and the `.bib`
-  files it names (`--files` to choose).
+- **From git**, for a pass too large to list (see "When the author made the changes" above):
+  `import-diff --base <git-rev>` makes one applied edit per change in every file the paper
+  renders, the documents beside it, and the `.bib` files it names (`--files` to choose).
 
 Changes in the preamble and in the bibliography are imported too: they are part of the revision
 (a new revision colour, a `%TC` line, a bib entry), and `reconcile` needs them in the record. The
@@ -122,7 +137,7 @@ Without texcount the deltas stay empty and nothing refuses.
 ## 3. A later round links to the one before it
 
 ```bash
-python3 $T -d R2 init --paper <paper> --title "R&R, round 2" --previous R1
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R2 init --paper <paper> --title "R&R, round 2" --previous R1
 ```
 
 A round is a **new folder**: the previous round's groups are all decided, and
@@ -133,9 +148,9 @@ and will propose what they already turned down.
 ## 4. Read what the author already decided
 
 ```bash
-python3 $T -d R history                       # every decision, in the order it was made
-python3 $T -d R history --only revert,reject  # just where they overruled you
-python3 $T -d R history --json                # the same, for a script
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R history                       # every decision, in the order it was made
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R history --only revert,reject  # just where they overruled you
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R history --json                # the same, for a script
 ```
 
 **Do this before proposing anything.** `--only revert,reject` is the record of
@@ -187,7 +202,7 @@ chip on its row in the list. They never meet it as if it were new.
 
 ## 5. Propose changes
 
-Write proposals as JSON and load them with `python3 $T -d R propose --json proposals.json`:
+Write proposals as JSON and load them with `python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R propose --json proposals.json`:
 
 ```json
 [{"title": "§5.2: move the worked examples to an appendix", "category": "move",
@@ -241,7 +256,7 @@ What the Asterism R&R settled (2026-11-28), as the defaults:
   describes, and a `why` says so ("Stale line number. Re-measured from the PDF built from
   de10bc1."). Never compute them from the source.
 - **The paper's revision colours** (one macro per required change) must draw in their colours;
-  check them in the viewer after `init` (see "Drawing the paper's own macros").
+  check them in the viewer after `init` (see [references/macros.md](references/macros.md)).
 - **The author's reasons go in their words.** When they answer a comment with their reason, use it
   and say in the reply where it went.
 
@@ -285,19 +300,14 @@ author can answer a proposal by talking to you in the page rather than switching
 to a terminal. If the panel says the page is waiting to be approved, the daemon
 opened a tab asking; it connects by itself once they allow it there.
 
-The panel's header names the **model** answering there and offers the ones the
-adapter supports, so the author can drop to a cheaper one for a mechanical
-pass without starting a new chat. The choice lasts for that thread: a reload
-opens a new one and returns to the default.
-
 ## 7. After they decide, and what they say back
 
 ```bash
-python3 $T -d R status              # counts, decisions, words now and projected
-python3 $T -d R apply --dry-run     # what apply would change
-python3 $T -d R apply               # the page's "Write to paper" does the same
-python3 $T -d R verify              # edits whose text changed outside the review
-python3 $T -d R reconcile --base X  # do the records still match what git says changed?
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R status              # counts, decisions, words now and projected
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R apply --dry-run     # what apply would change
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R apply               # the page's "Write to paper" does the same
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R verify              # edits whose text changed outside the review
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R reconcile --base X  # do the records still match what git says changed?
 ```
 
 The author does not only keep and revert. Three things come back at you, and
@@ -327,8 +337,8 @@ nothing is.
 **They comment on a decision**, and that is a thread waiting on you:
 
 ```bash
-python3 $T -d R threads                                  # what they asked for
-python3 $T -d R reply <thread-id> --text "..." --resolve # what you did about it
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R threads                                  # what they asked for
+python3 ~/.claude/skills/revise-paper/scripts/revise.py -d R reply <thread-id> --text "..." --resolve # what you did about it
 ```
 
 Read `threads` whenever you come back to a review. A comment changes no text,
@@ -360,8 +370,9 @@ later round reads.
 `verify` and `reconcile` answer different questions. `verify` asks whether each edit can still
 be found where it says it is. `reconcile` asks whether the records, taken together, account for
 the *whole* difference from a revision — it catches text that changed with no edit to explain
-it, which `verify` cannot see. Run it before you report a number or write an audit; it exits
-non-zero and names the first differing character when the records fall short.
+it, which `verify` cannot see, including a file of the revision (a section, a document, the
+`.bib`) that changed with nothing recorded for it at all. Run it before you report a number or
+write an audit; it exits non-zero and names each file and where the records fall short.
 
 It compares the made changes against `--base`, so it refuses while an accepted proposal is applied
 (that text is in no revision of the base) and skips changes the author reverted (those already
@@ -370,41 +381,6 @@ hold the base text).
 `apply` refuses to write while any edit it needs is **stale**, meaning its text changed
 outside the review (an edit pulled from Overleaf). `verify` lists them. Then rebuild the paper,
 recount (`texcount -inc -sum main.tex` from the paper folder), and commit only when asked.
-
-## Drawing the paper's own macros
-
-The renderer reads LaTeX itself. Built in:
-
-- xcolor: `\textcolor`, `\color`, `\colorbox`, with colours from the preamble's `\definecolor`
-  (HTML, rgb, RGB, gray, cmyk), `\colorlet`, xcolor's names and expressions like `blue!40!black`;
-- soul and ulem (`\hl`, `\sout`, `\st`), the changes package (`\added`, `\deleted`, `\replaced`),
-  latexdiff (`\DIFadd`, `\DIFdel`, its markers);
-- every `\newcommand` with arguments whose body uses only commands it knows, expanded — so
-  `\newcommand\rev[1]{{\color{blue}#1}}` draws blue with no help.
-
-What it cannot read for itself it leaves as plain text: a body with `\tikz` in it, a macro made
-with `\csname` (a `\defrevision{revone}{...}` generator). For those, after `init`, read the
-preamble and write rules into `review.json`:
-
-```json
-"macros": {
-  "rev": {"color": "#636CC7"}, "revone": {"color": "RevisionOneColor"},
-  "cpt": {"style": "chip", "color": "ConceptColor"},
-  "triple": {"body": "\\cpt{#1} #2 \\cpt{#3}"},
-  "jcnote": {"style": "hide"}
-}
-```
-
-- `style`: `chip`, `code`, `em`, `b`, `sc`, `u`, `hl`, `struck`, `added`, `plain`, or `hide`
-  (drawn not at all).
-- `color`: a CSS colour or a colour the preamble defines.
-- `body`: a replacement the renderer parses, with `#1`–`#9` filled in.
-- `show`: which argument is the text (1-based; default the last). `args`: how many to read, when
-  the preamble does not say.
-
-Use the paper's real colours, from its `\definecolor`s, not ones that look close. Then open the
-viewer on a page that uses them and look. Author-note macros marked `%TC:macro \x [ignore]` are
-drawn as notes without a rule.
 
 ## Seams worth knowing
 
@@ -417,6 +393,7 @@ drawn as notes without a rule.
   from `main.aux`, macros from the main file's preamble, `%TC:macro … [ignore]` notes,
   `%TC:ignore` regions. A `\ref` to a label that is not built yet shows `??` until the paper is
   compiled again. A plain-text document is laid out by line: blank lines end a paragraph, a line
-  of `=====` is a rule, and a line framed by two rules (or a markdown `#` line) is a heading.
+  of `=====` is a rule, and a single line framed directly by two rules or underlined by one (or a
+  markdown `#` line) is a heading.
 - The daemon only reads, and runs the script for every change. Locks follow thematic-analysis's
   protocol (`.inbox.lock`, `.apply.lock`), and `apply` only marks the operations it read as applied.
