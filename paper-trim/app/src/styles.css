@@ -564,6 +564,14 @@ kbd {
   font-weight: 700;
   border-left: 4px solid #b9a77a;
 }
+.banner-doc {
+  border-top: 2px solid #cfd8dc;
+  margin-top: 3em;
+}
+.para.in-doc {
+  font-family: ui-sans-serif, -apple-system, sans-serif;
+  font-size: 0.94em;
+}
 .banner-note {
   font-weight: 400;
   margin-left: 6px;
@@ -617,33 +625,43 @@ kbd {
 .st-u {
   text-decoration: underline;
 }
-.st-cpt {
+/* A paper's own macro drawn as a chip (a review.json rule, style "chip"). It takes its tint from
+   the text colour, so a rule's colour colours the whole chip. */
+.st-chip {
   font-family: ui-sans-serif, -apple-system, sans-serif;
   font-size: 0.84em;
-  background: #eef1f4;
+  background: color-mix(in srgb, currentColor 8%, #eef1f4);
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   border-radius: 3px;
   padding: 0 3px;
 }
-.rv-rev {
-  color: #1f56b5;
+/* Revision markup in the paper itself (changes, latexdiff, soul, ulem): what the author marked
+   as deleted is struck in grey, apart from this page's own red strike, and is left out of the
+   Final view, as the PDF leaves it out. */
+.st-mk-del {
+  color: #8a959c;
+  text-decoration: line-through;
+  text-decoration-color: #8a959c;
 }
-.rv-revone {
-  color: #6e3596;
+.view-final .st-mk-del {
+  display: none;
 }
-.rv-revtwo {
-  color: #0d6e6e;
+.st-mk-add {
+  text-decoration: underline dotted;
+  text-decoration-color: #7a8b94;
+  text-underline-offset: 2px;
 }
-.rv-revthree {
-  color: #ad1457;
+.view-final .st-mk-add {
+  text-decoration: none;
 }
-.rv-revfour {
-  color: #7d4a1f;
+.st-hl {
+  background: #fff3a6;
 }
-.rv-revfive {
-  color: #5c6c13;
-}
-.rv-revsix {
-  color: #1f56b5;
+/* An edit the paper view cannot draw (the preamble, a .bib), shown as written. */
+.st-src {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.84em;
+  white-space: pre-wrap;
 }
 /* a co-author note macro (%TC:macro ... [ignore]) printed in the draft */
 .conote {
@@ -939,3 +957,7 @@ kbd {
 
 .amend-queued { color: #8a5a00; }
 .amend-note code { font-size: 11px; }
+
+.c-source { background: #e8edf0; color: #3c4a52; }
+.replaces { margin: 6px 0 10px; font-size: 12px; line-height: 1.5; color: #3c4a52; }
+.thread .on { color: #6b7a83; font-size: 11px; }

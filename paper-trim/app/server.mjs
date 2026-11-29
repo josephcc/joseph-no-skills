@@ -108,10 +108,21 @@ function runTrim(dir, args, { json = true } = {}) {
 }
 
 // ---------- caches, invalidated by mtime ----------
-// The rendered paper depends on the review's edits and on every .tex/.aux in the paper
-// folder, subfolders included (\input{sections/methods}); the state also depends on the
-// inbox. One stamp covers both.
-const TEX_RE = /\.(tex|aux)$/;
+// The rendered paper depends on the review's edits, on every .tex/.aux/.bib in the paper
+// folder, subfolders included (\input{sections/methods}), and on the documents reviewed beside
+// it (a response letter, which may be plain text); the state also depends on the inbox. One
+// stamp covers both.
+const TEX_RE = /\.(tex|aux|bib)$/;
+const documentFiles = (dir, paper) => {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'review.json'), 'utf8'));
+    return (Array.isArray(cfg.documents) ? cfg.documents : [])
+      .map((d) => (d && typeof d.file === 'string' && paper ? insideDir(paper, d.file) : null))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+};
 const paperFiles = (paper) => {
   const out = [];
   const walk = (d, depth) => {
@@ -134,7 +145,7 @@ const paperFiles = (paper) => {
 };
 const stamps = (dir) => {
   const paper = paperDir(dir);
-  return [...DATA_FILES.map((f) => path.join(dir, f)), ...(paper ? paperFiles(paper) : [])]
+  return [...DATA_FILES.map((f) => path.join(dir, f)), ...(paper ? paperFiles(paper) : []), ...documentFiles(dir, paper)]
     .map((f) => {
       try {
         return `${f}:${fs.statSync(f).mtimeMs}`;
@@ -350,13 +361,14 @@ async function runServer() {
     res.sendFile(file);
   });
 
-  // Open a .tex file in the user's editor at a line, restricted to the paper folder.
+  // Open a file of the paper in the user's editor at a line, restricted to the paper folder and
+  // to the text files a review edits (.tex, .bib, a plain-text or markdown letter).
   app.post('/api/open', (req, res) => {
     const dir = need(req, res, 'body');
     if (!dir) return;
     const paper = paperDir(dir);
     const abs = paper ? insideDir(paper, String(req.body?.file ?? '')) : null;
-    if (!abs || !abs.endsWith('.tex')) return res.status(404).json({ error: 'no such file in the paper' });
+    if (!abs || !/\.(tex|ltx|bib|txt|md)$/i.test(abs)) return res.status(404).json({ error: 'no such file in the paper' });
     const line = Math.max(1, Number(req.body?.line ?? 1) | 0);
     const tokens = (readConfig().editorCommand || 'zed {path}:{line}:{col}').split(' ');
     const argv = tokens.map((t) => t.replace('{path}', abs).replace('{line}', String(line)).replace('{col}', '1'));
@@ -393,6 +405,8 @@ async function runServer() {
       debounce = setTimeout(emit, 150);
     };
     const paper = paperDir(dir);
+    const docs = new Set(documentFiles(dir, paper).map((f) => path.relative(paper ?? '', f)));
+    const watched = (name) => TEX_RE.test(name ?? '') || docs.has(name ?? '');
     try {
       watchers.push(fs.watch(dir, (_type, name) => DATA_FILES.includes(name) && note(name)));
     } catch {
@@ -400,11 +414,11 @@ async function runServer() {
     }
     if (paper) {
       try {
-        watchers.push(fs.watch(paper, { recursive: true }, (_type, name) => TEX_RE.test(name ?? '') && note(path.basename(name))));
+        watchers.push(fs.watch(paper, { recursive: true }, (_type, name) => watched(name) && note(path.basename(name))));
       } catch {
         /* recursive watching unsupported here: fall back to the top level */
         try {
-          watchers.push(fs.watch(paper, (_type, name) => TEX_RE.test(name ?? '') && note(name)));
+          watchers.push(fs.watch(paper, (_type, name) => watched(name) && note(name)));
         } catch {
           /* folder vanished */
         }
@@ -507,8 +521,35 @@ function ensureBuilt() {
     console.error('[paper-trim] installing deps (first run)…');
     execFileSync(pm, ['install'], { cwd: __dirname, stdio: 'inherit' });
   }
-  if (!fs.existsSync(path.join(__dirname, 'dist'))) {
-    console.error('[paper-trim] building the viewer (first run)…');
+  // Build on the first run, and again whenever the source is newer than the build: a pull or an
+  // edit to src/ would otherwise go on serving the old page until someone deleted dist/.
+  const built = path.join(__dirname, 'dist', 'index.html');
+  const newest = (() => {
+    let t = 0;
+    const walk = (d) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else t = Math.max(t, fs.statSync(p).mtimeMs);
+      }
+    };
+    try {
+      walk(path.join(__dirname, 'src'));
+      t = Math.max(t, fs.statSync(path.join(__dirname, 'index.html')).mtimeMs);
+    } catch {
+      /* no source to compare */
+    }
+    return t;
+  })();
+  const builtAt = (() => {
+    try {
+      return fs.statSync(built).mtimeMs;
+    } catch {
+      return 0;
+    }
+  })();
+  if (!builtAt || newest > builtAt) {
+    console.error(`[paper-trim] building the viewer (${builtAt ? 'the source changed' : 'first run'})…`);
     execFileSync(pm, ['run', 'build'], { cwd: __dirname, stdio: 'inherit' });
   }
 }

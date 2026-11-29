@@ -1,6 +1,7 @@
 // Pure logic: the flat token stream from `trim.py render` becomes blocks the page can draw,
 // and an edit's decision becomes how each of its two sides is shown. No React here, so all
 // of it is tested in model.test.ts.
+import type { CSSProperties } from 'react';
 import type {
   BannerTok,
   Doc,
@@ -178,10 +179,10 @@ export function buildBlocks(tokens: Tok[], edits: Record<string, EditInfo>): Blo
 }
 
 // How a side of an edit is drawn.
-//   add      new text that will be in the paper            (a cut you keep, a proposal you accept)
+//   add      new text that will be in the paper            (a change you keep, a proposal you accept)
 //   del      text that will not be in the paper            (struck through)
-//   restore  original text that comes back                 (a cut you revert)
-//   target   text a proposal would cut, not decided yet
+//   restore  original text that comes back                 (a change you revert)
+//   target   text a proposal would replace or remove, not decided yet
 //   suggest  what a proposal would put there instead, not decided yet
 //   kept     original text a rejected proposal leaves alone
 //   hidden   not drawn
@@ -204,8 +205,9 @@ export function roles(e: EditInfo, g: GroupState | undefined, view: View): { cur
   return { cur: role(e.side), other: role(other) };
 }
 
-// Groups in the order they first appear in the paper; groups with nothing in the paper right
-// now (hidden inside an accepted proposal, or stale) go last, in their stored order.
+// Groups in the order they first appear in the paper; groups with nothing drawn in the paper
+// (hidden inside an accepted proposal, stale, or source the page cannot draw) go last, in their
+// stored order. A proposal another one replaced is closed and not listed at all.
 export function orderGroups(doc: Pick<Doc, 'tokens' | 'edits' | 'groups'>): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -217,7 +219,7 @@ export function orderGroups(doc: Pick<Doc, 'tokens' | 'edits' | 'groups'>): stri
       out.push(g);
     }
   }
-  for (const g of doc.groups) if (!seen.has(g.id)) out.push(g.id);
+  for (const g of doc.groups) if (!seen.has(g.id) && !g.replaced_by) out.push(g.id);
   return out;
 }
 
@@ -261,3 +263,19 @@ export function nextUndecided(order: string[], st: Record<string, GroupState>, f
 
 export const choicesFor = (kind: 'applied' | 'proposed') =>
   kind === 'applied' ? ({ yes: 'keep', no: 'revert' } as const) : ({ yes: 'accept', no: 'reject' } as const);
+
+// How a token's styles draw: a class per named style, and the paper's own colours inline. The
+// colours come from the paper (\textcolor, \definecolor, a review.json rule), so nothing about
+// one paper's palette lives here.
+export function styleProps(s: string[] | undefined): { cls: string; style?: CSSProperties } {
+  if (!s?.length) return { cls: '' };
+  const cls: string[] = [];
+  let style: CSSProperties | undefined;
+  for (const x of s) {
+    if (x.startsWith('c:')) style = { ...style, color: x.slice(2) };
+    else if (x.startsWith('bg:')) style = { ...style, backgroundColor: `color-mix(in srgb, ${x.slice(3)} 28%, transparent)` };
+    else if (x.startsWith('note:')) cls.push('conote');
+    else cls.push(`st-${x}`);
+  }
+  return { cls: cls.join(' '), style };
+}

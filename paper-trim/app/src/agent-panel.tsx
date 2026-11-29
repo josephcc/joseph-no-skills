@@ -68,7 +68,7 @@ export function useAgentPage(
       {
         name: 'get_state',
         description:
-          'What the author is looking at in the paper-trim review: the review folder, the word count against the budget and how far over it is, the counts of cuts and proposals, how many comment threads are waiting, and which decision is selected. Same text as the snapshot attached to each prompt, as JSON.',
+          'What the author is looking at in the review: the review folder, the word count now and with their decisions (and the limit, when the review has one), the counts of made changes and proposals, how many comment threads are waiting, and which decision is selected. Same text as the snapshot attached to each prompt, as JSON.',
         inputSchema: NO_INPUT,
         annotations: { readOnlyHint: true },
         execute: () => snap(),
@@ -80,7 +80,7 @@ export function useAgentPage(
       {
         name: 'list_threads',
         description:
-          "The author's comments on proposals, open ones first: thread id, the group it is about, its title, what they said, and any replies. These are what you have to answer — revise the proposal, then `trim.py reply <thread-id> --resolve`.",
+          "The author's comments on decisions, open ones first: thread id, the group it is about now (a thread follows a proposal to the one that replaced it), its title, what they said, and any replies. These are what you have to answer — replace the proposal or propose over the change, then `trim.py reply <thread-id> --resolve`.",
         inputSchema: NO_INPUT,
         annotations: { readOnlyHint: true },
         execute: (): { threads: ThreadRow[] } => {
@@ -96,7 +96,7 @@ export function useAgentPage(
       {
         name: 'open_group',
         description:
-          'Show the author one decision in the paper — a cut or a proposal — by its group id, scrolled to where it sits. Use it when you are talking about a specific change. Returns the resulting state.',
+          'Show the author one decision in the paper — a made change or a proposal — by its group id, scrolled to where it sits. Use it when you are talking about a specific change. Returns the resulting state.',
         inputSchema: { type: 'object', properties: { group: { type: 'string' } }, required: ['group'], additionalProperties: false },
         annotations: { readOnlyHint: false },
         execute: (input: unknown) => {

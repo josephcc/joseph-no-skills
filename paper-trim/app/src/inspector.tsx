@@ -59,10 +59,11 @@ function Changed({ e }: { e: EditInfo }) {
  * The box holds raw LaTeX, not rendered text: a span can carry \cite, \ref
  * and macros, and editing the rendered form would silently drop them.
  *
- * A cut that deletes its span has no new wording to start from, and an empty
+ * An edit that deletes its span has no new wording to start from, and an empty
  * box sent the author to copy the rendered page instead ("81% ... [34]"), so
  * it starts from the original's source. trim.py refuses a bare %, a printed
- * citation number or unbalanced braces, and the box stays open on a refusal.
+ * citation number or unbalanced braces in LaTeX, and the box stays open on a
+ * refusal.
  */
 function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edit: string, text: string) => Promise<boolean> }) {
   const seed = e.new_src !== '' ? e.new_src : e.old_src;
@@ -102,10 +103,12 @@ function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edi
         onChange={(ev) => setText(ev.target.value)}
         aria-label="Your wording for this edit, as LaTeX"
       />
-      <p className="amend-note">
-        LaTeX source, not the page: write <code>\%</code> for a percent sign and keep <code>\cite{'{…}'}</code> for a
-        citation.
-      </p>
+      {/\.(tex|ltx|sty|cls)$/i.test(e.file) && (
+        <p className="amend-note">
+          LaTeX source, not the page: write <code>\%</code> for a percent sign and keep <code>\cite{'{…}'}</code> for a
+          citation.
+        </p>
+      )}
       <div className="amend-actions">
         <button
           className="btn yes"
@@ -126,17 +129,19 @@ function Amend({ e, busy, onAmend }: { e: EditInfo; busy: boolean; onAmend: (edi
 }
 
 /**
- * [B] The conversation about a proposal. The author says what is wrong with
- * it; the agent answers and, when it has re-proposed, resolves the thread.
+ * [B] The conversation about a decision. The author says what is wrong with
+ * it; the agent answers and, when it has revised, resolves the thread.
  *
- * Revising a proposal that is already written into the paper is a
- * reject-and-re-propose (owner's call, 2026-11-26): the paper goes back to
- * what it said before, then the new wording arrives as its own decision. So a
- * thread never silently changes text under the author.
+ * The agent revises a proposal by replacing it (owner's call, 2026-11-26 and
+ * 2026-11-29): it rejects it, writes the rejection if it was accepted, and
+ * proposes the new wording with `"replaces"`. A made change is redone by a
+ * proposal over its span. So a thread never silently changes text under the
+ * author, and a thread on a replaced proposal follows it to its replacement.
  */
-function Threads({ threads, gid, busy, onComment }: {
+function Threads({ threads, gid, kind, busy, onComment }: {
   threads: Thread[];
   gid: string;
+  kind: 'applied' | 'proposed';
   busy: boolean;
   onComment: (gid: string, text: string) => void;
 }) {
@@ -152,7 +157,8 @@ function Threads({ threads, gid, busy, onComment }: {
       {threads.map((t) => (
         <div key={t.id} className={`thread ${t.resolved ? 'resolved' : ''}`}>
           <p className="thread-text">
-            <span className="who">{t.by}</span> {t.text}
+            <span className="who">{t.by}</span>
+            {t.on && t.on !== gid ? <span className="on"> on {t.on}</span> : null} {t.text}
             {t.resolved && <span className="done"> · resolved</span>}
           </p>
           {t.replies.map((r, i) => (
@@ -166,9 +172,9 @@ function Threads({ threads, gid, busy, onComment }: {
         className="thread-box"
         value={text}
         rows={2}
-        placeholder="What should the agent change about this proposal?"
+        placeholder={kind === 'proposed' ? 'What should the agent change about this proposal?' : 'What should the agent redo about this change?'}
         onChange={(e) => setText(e.target.value)}
-        aria-label="Comment on this proposal"
+        aria-label="Comment on this decision"
       />
       <button
         className="btn yes"
@@ -186,8 +192,8 @@ function Threads({ threads, gid, busy, onComment }: {
  * the decisions where their judgement differed — and never in the way: the
  * decision is already made and recorded by the time this appears.
  *
- * It is what a later trimming pass reads, so the agent does not propose the
- * same cut that was just turned down.
+ * It is what a later round reads, so the agent does not propose the same
+ * change that was just turned down.
  */
 function Why({ gid, g, busy, onNote }: {
   gid: string;
@@ -254,7 +260,7 @@ function Reconsidered({ info }: { info: NonNullable<Doc['groups'][number]['recon
 function EditBox({ e, multi, busy, onAmend }: { e: EditInfo; multi: boolean; busy: boolean; onAmend: (edit: string, text: string) => Promise<boolean> }) {
   const insert = e.kind === 'proposed' && !e.old_runs.length;
   return (
-    <div className="ebox">
+    <div className={`ebox ${e.source ? 'ebox-source' : ''}`}>
       <div className="ebox-head">
         {multi && <span className="eid">{e.id}</span>}
         <button className="link" onClick={() => void openInEditor(e.file, e.line ?? 1)} title="Open this line in your editor">
@@ -264,6 +270,11 @@ function EditBox({ e, multi, busy, onAmend }: { e: EditInfo; multi: boolean; bus
           {e.counted ? `${fmt(e.words)} words` : 'not counted'}
         </span>
       </div>
+      {e.source && (
+        <p className="note">
+          Source: the paper view cannot draw this ({/\.bib$/i.test(e.file) ? 'the bibliography' : e.file.match(/\.(tex|ltx)$/i) ? 'the preamble' : 'a file the paper does not include'}), so it is shown as written.
+        </p>
+      )}
       <Changed e={e} />
       {!insert && (
         <div className="was">
@@ -310,7 +321,7 @@ export function Inspector(props: {
   const eds = Object.values(doc.edits).filter((e) => e.group === gid);
   const c = choicesFor(g.kind);
   const ch = chip(g);
-  const yesLabel = g.kind === 'applied' ? 'Keep the cut' : 'Accept';
+  const yesLabel = g.kind === 'applied' ? 'Keep' : 'Accept';
   const noLabel = g.kind === 'applied' ? 'Revert' : 'Reject';
   return (
     <aside className="inspector">
@@ -318,12 +329,22 @@ export function Inspector(props: {
         <span className="gid">{gid}</span>
         <span className={`chip ${ch.cls}`}>{ch.text}</span>
         {info?.category && <span className="cat">{info.category}</span>}
-        <span className="gdelta" title="Words this decision removes from the counted text">
+        <span className="gdelta" title="How the counted words change if this decision holds">
           {fmt(g.words)} words
         </span>
       </div>
       <div className="where">{section}</div>
       {info?.reconsiders && <Reconsidered info={info.reconsiders} />}
+      {info?.replaces && (
+        <p className="replaces">
+          Revises <b>{info.replaces}</b>
+          {(() => {
+            const old = doc.groups.find((x) => x.id === info.replaces);
+            return old?.title ? ` (${old.title})` : '';
+          })()}
+          , which it replaced.
+        </p>
+      )}
       {info?.title && <h2 className="ins-title">{info.title}</h2>}
       {(info?.why || eds[0]?.why) && <p className="why">{info?.why || eds[0]?.why}</p>}
       <div className="decide" role="group" aria-label="Decision">
@@ -353,11 +374,9 @@ export function Inspector(props: {
         </button>
       </div>
       <Why gid={gid} g={g} busy={busy} onNote={onNote} />
-      {g.moot && <p className="note">This cut sits inside proposal {g.moot}, which removes the text around it, so its own decision does not matter while that proposal stands.</p>}
+      {g.moot && <p className="note">This change sits inside proposal {g.moot}, which replaces the text around it, so its own decision does not matter while that proposal stands.</p>}
       {g.pending && <p className="note">Decided but not yet written into the paper. Use “Write to paper” at the top.</p>}
-      {g.kind === 'proposed' && (
-        <Threads threads={g.threads ?? []} gid={gid} busy={busy} onComment={onComment} />
-      )}
+      <Threads threads={g.threads ?? []} gid={gid} kind={g.kind} busy={busy} onComment={onComment} />
       {eds.map((e) => (
         <EditBox key={e.id} e={e} multi={eds.length > 1} busy={busy} onAmend={onAmend} />
       ))}

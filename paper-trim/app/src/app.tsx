@@ -9,7 +9,7 @@ import type { ApplyReport, Choice, Doc, GroupState, State } from './types';
 
 type Msg = { text: string; kind: 'info' | 'error' } | null;
 // One step of this session's decisions, so `u` can take it back: the groups it touched and the
-// choice they had before (the same for all of them: a bulk keep only touches undecided cuts).
+// choice they had before (the same for all of them: a bulk keep only touches unreviewed changes).
 type Step = { gids: string[]; prev: Choice };
 
 const fmtN = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('en-US'));
@@ -45,7 +45,7 @@ function summarize(r: ApplyReport): string {
     r.reverted.length && `${r.reverted.length} reverted`,
     r.accepted.length && `${r.accepted.length} accepted`,
     r.rejected.length && `${r.rejected.length} rejected`,
-    r.kept.length && `${r.kept.length} restored as cut`,
+    r.kept.length && `${r.kept.length} kept`,
     r.skipped.length && `${r.skipped.length} skipped (inside an accepted proposal)`,
   ].filter(Boolean);
   return `Wrote ${r.files.length} file(s)${r.files.length ? `: ${r.files.join(', ')}` : ''}. ${parts.join(', ') || 'Nothing to change.'}`;
@@ -223,13 +223,13 @@ export function App() {
 
   const keepAll = useCallback(async () => {
     if (!unreviewed.length) return;
-    if (!window.confirm(`Mark all ${unreviewed.length} unreviewed cuts as kept? You can still revert any of them afterwards.`)) return;
+    if (!window.confirm(`Mark all ${unreviewed.length} unreviewed changes as kept? You can still revert any of them afterwards.`)) return;
     setBusy(true);
     try {
       await inOrder(() => decide(unreviewed, 'keep'));
       setHistory((h) => [...h, { gids: unreviewed, prev: null }]);
       await loadState();
-      setMsg({ text: `Kept ${unreviewed.length} cuts. Press u to undo.`, kind: 'info' });
+      setMsg({ text: `Kept ${unreviewed.length} changes. Press u to undo.`, kind: 'info' });
     } catch (e) {
       fail(e);
     } finally {
@@ -240,7 +240,7 @@ export function App() {
   const onApply = useCallback(async () => {
     if (!doc || !st?.pending) return;
     const ok = window.confirm(
-      `Write ${st.pending} decision${st.pending === 1 ? '' : 's'} into the .tex files in\n${doc.paper}?\n\nEvery decision stays reversible here. Committing and syncing the paper is up to you.`,
+      `Write ${st.pending} decision${st.pending === 1 ? '' : 's'} into the files in\n${doc.paper}?\n\nEvery decision stays reversible here. Committing and syncing the paper is up to you.`,
     );
     if (!ok) return;
     setBusy(true);
@@ -269,7 +269,7 @@ export function App() {
         await loadState();
       }
       pick(last.gids[0], true);
-      setMsg({ text: `Undid the decision on ${last.gids.length === 1 ? last.gids[0] : `${last.gids.length} cuts`}.`, kind: 'info' });
+      setMsg({ text: `Undid the decision on ${last.gids.length === 1 ? last.gids[0] : `${last.gids.length} changes`}.`, kind: 'info' });
     } catch (e) {
       fail(e);
     }
@@ -393,7 +393,7 @@ export function App() {
         <Meter st={st} />
         <div className="counts">
           <span>
-            Made cuts <b>{c.applied.total}</b>: {c.applied.unreviewed} unreviewed, {c.applied.kept} kept, {c.applied.reverted} reverted
+            Made changes <b>{c.applied.total}</b>: {c.applied.unreviewed} unreviewed, {c.applied.kept} kept, {c.applied.reverted} reverted
             {c.applied.hidden ? `, ${c.applied.hidden} inside accepted proposals` : ''}
           </span>
           <span>

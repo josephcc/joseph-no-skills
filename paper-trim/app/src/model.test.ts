@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBlocks, nextUndecided, orderGroups, roles, sections, type Block, type Inline } from './model';
+import { buildBlocks, nextUndecided, orderGroups, roles, sections, styleProps, type Block, type Inline } from './model';
 import type { Doc, EditInfo, GroupState, Tok } from './types';
 
 const edit = (id: string, kind: 'applied' | 'proposed', side: 'old' | 'new', extra: Partial<EditInfo> = {}): EditInfo => ({
@@ -206,5 +206,29 @@ describe('ordering and navigation', () => {
     expect(nextUndecided(['P2', 'A1', 'A9'], st, 'A1')).toBe('A1');
     expect(nextUndecided(['P2', 'A1', 'A9'], st, 'P2')).toBe('A1');
     expect(nextUndecided(['P2', 'A1', 'A9'], { ...st, A1: gs('applied', 'keep', 'new', 'new') }, 'P2')).toBe(null);
+  });
+});
+
+describe('styleProps', () => {
+  it('draws the paper\'s own colours inline and every other style as a class', () => {
+    expect(styleProps(['em', 'c:#67308A'])).toEqual({ cls: 'st-em', style: { color: '#67308A' } });
+    expect(styleProps(['bg:#FFFF00']).style?.backgroundColor).toContain('#FFFF00');
+    expect(styleProps(['note:jc', 'mk-del']).cls).toBe('conote st-mk-del');
+    expect(styleProps(undefined)).toEqual({ cls: '' });
+  });
+});
+
+describe('orderGroups and replaced proposals', () => {
+  it('leaves a closed proposal out of the list, and lists source edits after the paper', () => {
+    const order = orderGroups({
+      tokens: [mark('s', 'P2.1'), r('x'), mark('e', 'P2.1')],
+      edits: { 'P2.1': edit('P2.1', 'proposed', 'old', { group: 'P2' }), 'A1': edit('A1', 'applied', 'new', { group: 'A1', source: true }) },
+      groups: [
+        { id: 'P1', kind: 'proposed', title: '', why: '', replaced_by: 'P2' },
+        { id: 'A1', kind: 'applied', title: '', why: '' },
+        { id: 'P2', kind: 'proposed', title: '', why: '', replaces: 'P1' },
+      ],
+    } as unknown as Parameters<typeof orderGroups>[0]);
+    expect(order).toEqual(['P2', 'A1']);
   });
 });

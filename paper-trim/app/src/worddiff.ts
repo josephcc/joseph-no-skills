@@ -1,6 +1,6 @@
 // Word-level diff between the two sides of an edit.
 //
-// A pass-1 trim is usually a sentence rewritten, not a clean deletion, and
+// A made change is usually a sentence rewritten, not a clean deletion, and
 // showing it as a red block followed by a green block makes the author read
 // both and spot the difference by eye. Diffing at the word level marks only
 // what moved, and leaves the untouched words as context (Joseph, 2026-11-26).
@@ -58,7 +58,7 @@ function keyOf(t: Tok): string {
 function lcs(a: Atom[], b: Atom[]): Array<[number, number]> {
   const n = a.length;
   const m = b.length;
-  // Trim the common head and tail first: a trim pass usually changes a few
+  // Trim the common head and tail first: a revision pass usually changes a few
   // words inside an otherwise identical sentence, so this removes nearly all
   // of the quadratic table.
   let head = 0;

@@ -1,7 +1,7 @@
 // The whole paper, drawn from the token stream, with every edit marked where it sits.
 import { memo, type ReactNode } from 'react';
 import { assetUrl } from './api';
-import { roles, type Block, type Inline, type Role, type View } from './model';
+import { roles, styleProps, type Block, type Inline, type Role, type View } from './model';
 import type { Doc, GroupState, Table, Tok } from './types';
 
 export interface PaperCtx {
@@ -12,47 +12,31 @@ export interface PaperCtx {
   onPick: (editId: string) => void;
 }
 
-const REV_STYLES = new Set(['rev', 'revone', 'revtwo', 'revthree', 'revfour', 'revfive', 'revsix']);
-
-function styleClass(s: string[] | undefined): string {
-  if (!s?.length) return '';
-  return s
-    .map((x) => {
-      if (x.startsWith('rev:')) {
-        const m = x.slice(4);
-        return REV_STYLES.has(m) ? `rv rv-${m}` : 'rv rv-rev';
-      }
-      if (x.startsWith('note:')) return 'conote';
-      return `st-${x}`;
-    })
-    .join(' ');
-}
-
 // One piece of text or an inline element (a citation, a reference, inline math...).
 export function InlineTok({ t }: { t: Tok }): ReactNode {
-  const cls = styleClass(t.s);
+  const { cls, style } = styleProps(t.s);
   switch (t.k) {
     case 'r':
-      return cls ? <span className={cls}>{t.v}</span> : t.v;
+      return cls || style ? <span className={cls || undefined} style={style}>{t.v}</span> : t.v;
     case 'cite':
-      return <span className={`cite ${cls}`} title={t.keys.join(', ')}>[{t.n.join(', ')}]</span>;
+      return <span className={`cite ${cls}`} style={style} title={t.keys.join(', ')}>[{t.n.join(', ')}]</span>;
     case 'ref':
       return (
-        <span className={`ref ${cls} ${t.v === '??' ? 'ref-missing' : ''}`} title={t.v === '??' ? `${t.label} (not built yet)` : t.label}>
+        <span className={`ref ${cls} ${t.v === '??' ? 'ref-missing' : ''}`} style={style} title={t.v === '??' ? `${t.label} (not built yet)` : t.label}>
           {t.v === '??' ? '??' : t.v}
         </span>
       );
     case 'math':
-      return <span className={`math ${cls}`}>{t.v}</span>;
+      return <span className={`math ${cls}`} style={style}>{t.v}</span>;
     case 'url':
-      return <span className={`url ${cls}`}>{t.v}</span>;
+      return <span className={`url ${cls}`} style={style}>{t.v}</span>;
     case 'br':
       return <br />;
     case 'par':
       return <span className="pilcrow">¶ </span>;
     case 'fn':
       return (
-        <sup className="fn" title={`Footnote (not counted): ${t.runs.map((r) => ('v' in r ? r.v : '')).join('')}`}>
+        <sup className="fn" title={`Footnote: ${t.runs.map((r) => ('v' in r ? r.v : '')).join('')}`}>
           {t.n}
         </sup>
       );
@@ -144,11 +128,14 @@ function InlineItem({ ctx, it }: { ctx: PaperCtx; it: Inline }) {
   return wrap(ctx, it.edits, <InlineTok t={it.tok} />);
 }
 
+// Text outside the paper's count is dimmed, but only when the review has a limit to count
+// against: without one, "not counted" is noise.
+const uncounted = (ctx: PaperCtx, t: { nc?: boolean } | undefined) => ctx.doc.budget != null && !!t?.nc;
+
 function Para({ ctx, items }: { ctx: PaperCtx; items: Inline[] }) {
   const first = items.find((i): i is Extract<Inline, { kind: 'tok' }> => i.kind === 'tok');
-  const zone = first?.tok.zone;
   return (
-    <div className={`para ${zone === 'appendix' ? 'uncounted' : ''}`}>
+    <div className={`para ${uncounted(ctx, first?.tok) ? 'uncounted' : ''} ${first?.tok.zone === 'document' ? 'in-doc' : ''}`}>
       {items.map((it, i) => (
         <InlineItem key={i} ctx={ctx} it={it} />
       ))}
@@ -215,7 +202,7 @@ function Blocks({ ctx, blocks }: { ctx: PaperCtx; blocks: Block[] }) {
             return blockWrap(
               ctx,
               b.edits,
-              <Tag className={`hd lv${t.level} ${t.zone === 'appendix' ? 'uncounted' : ''}`} id={t.file && t.ln ? `h-${t.file}-${t.ln}` : undefined}>
+              <Tag className={`hd lv${t.level} ${uncounted(ctx, t) ? 'uncounted' : ''}`} id={t.file && t.ln ? `h-${t.file}-${t.ln}` : undefined}>
                 {t.num && <span className="num">{t.num}</span>}
                 {t.runs.map((r, k) => (
                   <InlineTok key={k} t={r} />
@@ -225,9 +212,15 @@ function Blocks({ ctx, blocks }: { ctx: PaperCtx; blocks: Block[] }) {
             );
           }
           case 'banner':
+            // The appendix, or a document reviewed beside the paper (a response letter).
             return (
-              <div key={i} className="banner">
-                {b.tok.v} <span className="banner-note">not counted toward the limit</span>
+              <div key={i} className={`banner ${b.tok.doc ? 'banner-doc' : ''}`}>
+                {b.tok.v}{' '}
+                {b.tok.doc ? (
+                  <span className="banner-note">beside the paper{ctx.doc.budget != null ? ' · not counted' : ''}</span>
+                ) : uncounted(ctx, b.tok) ? (
+                  <span className="banner-note">not counted toward the limit</span>
+                ) : null}
               </div>
             );
           case 'fig':
@@ -239,7 +232,7 @@ function Blocks({ ctx, blocks }: { ctx: PaperCtx; blocks: Block[] }) {
               b.edits,
               <figure className={`fig ${b.type === 'tbl' ? 'is-table' : ''}`}>
                 {b.type === 'tbl' && (
-                  <figcaption className="cap" title="Captions are not counted">
+                  <figcaption className="cap" title={ctx.doc.budget != null ? 'Captions are not counted' : undefined}>
                     <b>
                       {label} {t.num}.
                     </b>{' '}
@@ -254,7 +247,7 @@ function Blocks({ ctx, blocks }: { ctx: PaperCtx; blocks: Block[] }) {
                   <TableView key={k} table={tb} />
                 ))}
                 {b.type === 'fig' && (
-                  <figcaption className="cap" title="Captions are not counted">
+                  <figcaption className="cap" title={ctx.doc.budget != null ? 'Captions are not counted' : undefined}>
                     <b>
                       {label} {t.num}.
                     </b>{' '}

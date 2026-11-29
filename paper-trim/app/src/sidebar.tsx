@@ -1,4 +1,5 @@
-// The list of every decision: made cuts and proposals, in paper order.
+// The list of every decision: changes already made and proposals, in paper order, then what the
+// paper view cannot draw (the preamble, a .bib) as source.
 import { plainText } from './model';
 import type { Doc, GroupState } from './types';
 
@@ -7,7 +8,7 @@ export type Filter = 'all' | 'applied' | 'proposed' | 'open' | 'unwritten';
 export const FILTERS: { id: Filter; label: string }[] = [
   { id: 'open', label: 'To decide' },
   { id: 'proposed', label: 'Proposals' },
-  { id: 'applied', label: 'Made cuts' },
+  { id: 'applied', label: 'Made changes' },
   { id: 'unwritten', label: 'Not written' },
   { id: 'all', label: 'All' },
 ];
@@ -91,6 +92,9 @@ export function Sidebar(props: {
           // A proposal that reopens a settled decision is marked in the list
           // too, so it is recognisable without opening it.
           const again = doc.groups.find((x) => x.id === gid)?.reconsiders;
+          // The preamble or a .bib: no place in the paper, so say which file instead of a section.
+          const src = e ? doc.edits[e]?.source : false;
+          const where = (e ? sec[e] : '') || (src && e ? doc.edits[e]?.file : '') || '';
           return (
             <li key={gid}>
               <button
@@ -100,7 +104,8 @@ export function Sidebar(props: {
               >
                 <span className="row-top">
                   <span className="gid">{gid}</span>
-                  <span className="where">{e ? sec[e] ?? '' : ''}</span>
+                  <span className="where">{where}</span>
+                  {src && <span className="chip c-source" title="The paper view cannot draw this; the inspector shows it as source">source</span>}
                   {again && <span className="chip warn">again</span>}
                   <span className={`chip ${c.cls}`}>{c.text}</span>
                   <span className="delta">{g ? (g.words > 0 ? `+${g.words}` : g.words) : ''}</span>

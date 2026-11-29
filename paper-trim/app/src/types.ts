@@ -9,7 +9,10 @@ interface Base {
   file?: string;
   zone?: string;
   ln?: number;
+  /** Styles: a class name (`em`, `chip`, `mk-del`...), `c:<css colour>`, `bg:<css colour>` or `note:<macro>`. */
   s?: string[];
+  /** Not in the paper's count: inside %TC:ignore, or part of a document beside the paper. */
+  nc?: boolean;
 }
 
 export interface RunTok extends Base {
@@ -84,6 +87,8 @@ export interface ItemTok extends Base {
 export interface BannerTok extends Base {
   k: 'banner';
   v: string;
+  /** A document reviewed beside the paper (a response letter), not the appendix. */
+  doc?: boolean;
 }
 export interface SimpleTok extends Base {
   k: 'par' | '/list' | 'quote' | '/quote' | 'br';
@@ -127,10 +132,21 @@ export interface EditInfo {
   new_was: string | null;
   /** The new side is the author's queued wording: shown now, written (and counted) on Write to paper. */
   amend_pending?: boolean;
+  /** The paper view cannot draw it (the preamble, a .bib): shown as source in the list and the inspector. */
+  source?: boolean;
 }
 
 export interface Reply { by: string; at: string | null; text: string }
-export interface Thread { id: string; by: string; at: string | null; text: string; resolved: boolean; replies: Reply[] }
+export interface Thread {
+  id: string;
+  /** The decision it was left on, when that one has since been replaced by this one. */
+  on?: string;
+  by: string;
+  at: string | null;
+  text: string;
+  resolved: boolean;
+  replies: Reply[];
+}
 
 /** A decision the author settled in an earlier round, which this proposal reopens. */
 export interface PriorVerdict {
@@ -151,6 +167,10 @@ export interface GroupInfo {
   file?: string;
   /** Set when this proposal asks the author to revisit something they settled. */
   reconsiders?: PriorVerdict;
+  /** The agent's revision of an earlier proposal, which it closed. */
+  replaces?: string;
+  /** Closed: another proposal replaced this one. In the record, not among the decisions. */
+  replaced_by?: string;
 }
 
 export interface Doc {
@@ -158,6 +178,8 @@ export interface Doc {
   budget: number | null;
   paper: string;
   files: string[];
+  /** Documents reviewed beside the paper, rendered after it. */
+  documents?: { file: string; title: string }[];
   tokens: Tok[];
   edits: Record<string, EditInfo>;
   groups: GroupInfo[];

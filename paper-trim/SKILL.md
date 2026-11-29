@@ -1,30 +1,41 @@
 ---
 name: paper-trim
-description: "Cut a LaTeX paper to a word limit with the author in control. Every cut already made and every further cut you propose is shown in a local viewer that renders the whole paper, with each change marked where it sits, so the author confirms or reverts each cut and accepts or rejects each proposal in context instead of reading fragments. A budget meter counts with texcount, as the paper's own count does. Every decision is reversible, and only the script writes the .tex files. Use when the user is trimming a paper to a word or page limit, asks to see, confirm or revert cuts that were made, wants proposals for more cuts to decide on, or asks how far a draft is over its limit, even if they don't name the tool."
-argument-hint: [paper folder, plus what to do: import the cuts I made / propose more cuts / open the viewer / apply my decisions]
+description: "Review a revision of a LaTeX paper with the author in control, change by change, in a local viewer that renders the whole paper (and a response letter beside it) with every change marked where it sits. Changes already made, by a trim pass, an R&R revision, a copyedit or citation fixes, are kept or reverted, and further changes you propose are accepted or rejected in context instead of read as fragments in a chat. The author can reword any change or comment to have you revise it, every decision is reversible, and only the script writes the files. A texcount meter tracks a word limit when there is one. Use when the user is revising a paper: responding to reviewers, writing or checking a response letter, trimming to a word or page limit, asking to see, confirm or revert changes that were made, wanting proposed edits to decide on, or asking how far a draft is over its limit, even if they don't name the tool."
+argument-hint: [paper folder, plus what to do: import the changes I made / propose changes / open the viewer / apply my decisions]
 allowed-tools: Read, Write, Edit, Grep, Glob, Bash(python3:*), Bash(uv:*), Bash(bun:*), Bash(node:*), Bash(texcount:*), Bash(git:*), Bash(ls:*), Bash(wc:*), Bash(grep:*)
 ---
 
-# Trimming a paper, with every cut reviewable
+# Reviewing a revision of a paper, change by change
 
-You help an author get a LaTeX paper under a word limit. **The author decides what goes.** You
-make careful cuts and propose harder ones, but each one is theirs to keep or undo, and they judge
-it in the paper as a reader will meet it, not as a fragment in a chat.
+You help an author revise a LaTeX paper: trimming it to a limit, revising it for reviewers,
+copyediting it, fixing its citations, writing the response letter. **The author decides what goes
+in.** You make changes and propose more, but each one is theirs to keep or undo, and they judge it
+in the paper as a reader will meet it, not as a fragment in a chat.
+
+| The pass | What it is | Read |
+|---|---|---|
+| Trim to a limit | cuts, moves into an uncounted appendix, against a word budget | §5.1 |
+| Revise for reviewers (R&R) | one change per reviewer point, and the response letter beside the paper | §5.2 |
+| Copyedit and fix | typos, citations, consistency, each its own small decision | §5.3 |
+
+A review may mix them; the machinery is the same.
 
 The work lives in a **review folder** (`review.json`, `edits.jsonl`, `groups.json`,
-`inbox.jsonl`). `scripts/trim.py` is the only thing that writes the paper's `.tex` files or those
-data files. The viewer (`app/server.mjs`) reads them, and each click runs `trim.py decide`,
-which appends one operation to `inbox.jsonl`.
+`inbox.jsonl`). `scripts/trim.py` is the only thing that writes the paper's files or those data
+files. The viewer (`app/server.mjs`) reads them, and each click runs `trim.py decide`, which
+appends one operation to `inbox.jsonl`.
 
 ## The model, in one paragraph
 
 An **edit** is two texts at one anchor, `old` and `new`, and `side` says which one is in the file
-right now. A **group** is one decision, made of one or more edits. An **applied** group is a cut
-already made (a trim pass). It starts on `new`, and the author **keeps** or **reverts** it. A
-**proposed** group is a cut you suggest. It starts on `old`, and the author **accepts** or
-**rejects** it. A decision only chooses a side, so every decision can be undone, including after
-`apply` has written it. The latest decision per group wins. An applied edit inside an accepted
-proposal is hidden with it (`inside`), and comes back when the proposal is rejected.
+right now. A **group** is one decision, made of one or more edits, in one file or several. An
+**applied** group is a change already made (a revision pass). It starts on `new`, and the author
+**keeps** or **reverts** it. A **proposed** group is a change you suggest. It starts on `old`,
+and the author **accepts** or **rejects** it. A decision only chooses a side, so every decision
+can be undone, including after `apply` has written it. The latest decision per group wins. An
+applied edit inside an accepted proposal is hidden with it (`inside`), and comes back when the
+proposal is rejected. A proposal another one **replaces** is closed: it stays in the record and
+leaves the decisions.
 
 ## Git is the record of what changed
 
@@ -35,7 +46,7 @@ the folder gets rebuilt from sources, text arrives from a shared editor, a file 
 
 So the working order is:
 
-1. **Make the cuts in the files**, and keep a list of them as you go: one entry per intended
+1. **Make the changes in the files**, and keep a list of them as you go: one entry per intended
    edit, each with a `why`. A `why` on every edit is what makes a decision take three seconds
    instead of thirty, and 200 of them is the difference between an evening and a week.
 2. **Commit, and do not push.** The commit is the restore point and the thing every later claim
@@ -47,7 +58,7 @@ So the working order is:
    refuses unless the result is byte-identical to the files now, so the records are *proved*
    against git rather than trusted.
 4. **`reconcile --base <rev>` before reporting anything** — a word count, an audit, a summary of
-   what a pass did. It reverse-applies every applied cut and checks the result is the base, byte
+   what a pass did. It reverse-applies every made change and checks the result is the base, byte
    for byte. It is the only thing standing between "what the records say" and "what git says".
 5. The author decides, then **push**.
 
@@ -61,14 +72,28 @@ edit per word-level change, is the fallback for when no intent list exists — n
 
 ```bash
 T=~/.claude/skills/paper-trim/scripts/trim.py
-python3 $T -d <paper>/trim init --paper <paper> --budget 12000 --title "Short name"
+python3 $T -d <paper>/revision init --paper <paper> --title "Short name" [--budget 12000] \
+  [--document reviews/rebuttal.txt --document-title "Response letter"]
 ```
+
+- `--budget` only when the paper has a word limit; without it the page shows the count and no
+  limit, and says nothing about what is counted.
+- `--document` (repeatable, relative to the paper folder) is a document reviewed **beside the
+  paper**: the response letter, a cover letter. It renders after the paper under its own banner,
+  plain text or LaTeX, is never counted, and every decision on it is written into that file
+  itself, so the file the co-authors edit stays the record. `add-document FILE --title T` adds one
+  to an existing review. Do not convert a plain-text letter to LaTeX or wrap it in a copy of
+  `main.tex`; the review reads it as it is.
 
 Put the folder next to the paper (or anywhere: `review.json` stores a relative path). If the paper
 is a git clone of a shared editor (Overleaf), do not commit the folder without asking. It is
 working state.
 
-## 2. Import cuts that were already made
+Then **read the preamble and check the page draws the paper's own macros** (see "Drawing the
+paper's own macros" below). A revision's colour macros are the commonest thing it cannot read for
+itself.
+
+## 2. Import changes that were already made
 
 Two ways, both checked:
 
@@ -79,17 +104,25 @@ Two ways, both checked:
   ```
   The script replays the list on the file at `<git-rev>` and refuses to import unless the result
   is byte-identical to the file now. An edit made inside an earlier edit's new text is composed
-  into it. `--skip-missing` replays a pass that skipped an edit it could not place.
+  into it. `--skip-missing` replays a pass that skipped an edit it could not place. The file may
+  be a `.bib` or the response letter as well as a `.tex` file.
 - **From git** when no lists exist: `import-diff --base <git-rev>` makes one applied edit per
-  word-level change in every input file.
+  word-level change in every file the paper renders, the documents beside it, and the `.bib`
+  files it names (`--files` to choose).
+
+Changes in the preamble and in the bibliography are imported too: they are part of the revision
+(a new revision colour, a `%TC` line, a bib entry), and `reconcile` needs them in the record. The
+paper view cannot draw them, so the page lists them after the paper with a `source` chip and the
+inspector shows them as written.
 
 Word deltas come from `texcount` with the paper's `%TC:` directives. A file the paper's own count
 never reads (an appendix inside `%TC:ignore`) counts zero, so text moved there is a saving.
+Without texcount the deltas stay empty and nothing refuses.
 
 ## 3. A later round links to the one before it
 
 ```bash
-python3 $T -d R2 init --paper <paper> --budget 12000 --title "trim 2" --previous R1
+python3 $T -d R2 init --paper <paper> --title "R&R, round 2" --previous R1
 ```
 
 A round is a **new folder**: the previous round's groups are all decided, and
@@ -106,8 +139,8 @@ python3 $T -d R history --json                # the same, for a script
 ```
 
 **Do this before proposing anything.** `--only revert,reject` is the record of
-their judgement: the cut, the wording you had, and their reason where they gave
-one. Proposing again what they have already turned down is the main way a
+their judgement: the change, the wording you had, and their reason where they
+gave one. Proposing again what they have already turned down is the main way a
 second pass wastes their time, and their reasons generalise — "the hedge was
 load-bearing" is a rule about hedges, not a note about one sentence.
 
@@ -119,9 +152,11 @@ write one with `note GROUP --text "..."`. The decision itself is in
 `inbox.jsonl`, append-only, so a mind changed later is in the record too.
 
 **`propose` enforces this, it is not advice.** A proposal whose `old` text the
-author restored or refused in an earlier round is refused outright, naming the
-decision it would overturn. Whitespace is flattened for the comparison, so a
-re-wrapped paragraph still matches.
+author restored or kept in an earlier round is refused outright, naming the
+decision it would overturn, and so is an insertion of text they refused to add.
+Whitespace is flattened for the comparison, so a re-wrapped paragraph still
+matches. A proposal that was replaced (§7) is not a verdict: its rejection was
+a step in revising it.
 
 ### Asking again
 
@@ -144,38 +179,79 @@ reconsider at a time. Roughly: 13 proposals carry 1, 25 carry 2, 200 carry 16.
 The rate is the point: reopening everything is the first pass again, and it
 teaches the author their decisions do not stick. If a pass is too small to
 carry the reconsider you want, that is the rule working — bring more genuinely
-new cuts, or let it go.
+new proposals, or let it go.
 
 The viewer shows such a proposal as **"Asked again"** — an amber banner naming
 the round they settled it in and quoting their own reason back, and an `again`
 chip on its row in the list. They never meet it as if it were new.
 
-## 5. Propose further cuts
+## 5. Propose changes
 
 Write proposals as JSON and load them with `python3 $T -d R propose --json proposals.json`:
 
 ```json
 [{"title": "§5.2: move the worked examples to an appendix", "category": "move",
-  "why": "One line on what is lost, and anything elsewhere that leans on it.",
+  "why": "One line on what changes for the reader, and anything elsewhere that leans on it.",
   "edits": [
     {"file": "500-eval.tex", "old": "<exact live text>", "new": "<a pointer sentence, or empty>"},
     {"file": "999-appendix.tex", "before": "\\section{Prompts}", "insert": "\\section{Examples}\n\\label{app:examples}\n<the moved text>\n\n"}
   ]}]
 ```
 
-- `old` must match exactly one place in the live (uncommented) text. Slice it from the file with
-  a script, never retype it. An edit is `{old, new}`, or `{after|before, insert}` for an insertion.
-- A proposal may contain applied edits but may not cut through one. If a pass-1 edit ends inside
+- `old` must match exactly one place in the live text (in LaTeX, outside comments). Slice it from
+  the file with a script, never retype it. An edit is `{old, new}`, or `{after|before, insert}`
+  for an insertion. A group's edits may sit in different files: a citation fix and its `.bib`
+  entry, a paper change and the letter's account of it.
+- A proposal may contain made changes but may not cut through one. If a made edit ends inside
   your span, widen the span to contain it (and restate its new text in your `new`).
-- Keep the paper building. A cut that removes a `\label` someone `\ref`s must also edit the `\ref`
-  in the same group, and a figure or table must still be referenced from the text. Keep a label
-  in place when you shorten the text around it.
+- Keep the paper building. A change that removes a `\label` someone `\ref`s must also edit the
+  `\ref` in the same group, and a figure or table must still be referenced from the text. A new
+  `\cite` needs its bib entry, in the same group.
+- Respect the project's frozen content (tables, numbers, sections its CLAUDE.md says not to
+  touch). If a fix must touch frozen text, say so in the title ("(frozen section)") and change
+  nothing the freeze protects.
+- If the project has a voice checker, run it on every `new` text before proposing.
+- `title` names where it is and what it does ("§6.4.2: 'was able to this level' (typo)").
+  `why` is one or two sentences: what changes for the reader, and what elsewhere depends on it.
+- `category` is free text, shown as a tag. Use one of: `cut`, `move`, `rewrite`, `add`, `fix`,
+  `typo`, `letter`. Leave it out rather than guess; there is no default.
+- Order proposals as they appear in the paper, then the letter.
+
+### 5.1 Trimming to a limit
+
 - Prefer moves to an uncounted appendix over deletions when the content matters. Insert new
   appendix sections after any that the author's other documents cite by letter.
-- Respect the project's frozen content (tables, numbers, sections its CLAUDE.md says not to touch).
-- If the project has a voice checker, run it on every `new` text before proposing.
-- `why` is one or two sentences: what the paper loses, and what elsewhere depends on it.
-- Order proposals as they appear in the paper. Offer more than the gap, so the author can choose.
+- Offer more than the gap, so the author can choose.
+- Keep a label in place when you shorten the text around it.
+- The `why` says what the paper loses.
+
+### 5.2 Revising for reviewers
+
+What the Asterism R&R settled (2026-11-28), as the defaults:
+
+- **The response letter is a document beside the paper** (`--document`), reviewed in the same
+  page. Edits to it are ordinary edits; their category is `letter` and their title starts with
+  the letter's section ("Letter 1.2: …", "Letter, R1 on the video: …").
+- **One decision per reviewer point**, titled with where and who: "§6 and §9.1.1: say up front
+  why the deployment has no comparison condition (R2, AC)". When an audit of the letter found
+  the point, name it ("miss #1").
+- **A paper change and the letter's account of it stand or fall together**: put both edits in one
+  proposal, or say in the `why` which letter passage you will update if they accept.
+- **Line numbers in the letter are measured from a build**, the build of the commit the letter
+  describes, and a `why` says so ("Stale line number. Re-measured from the PDF built from
+  de10bc1."). Never compute them from the source.
+- **The paper's revision colours** (one macro per required change) must draw in their colours;
+  check them in the viewer after `init` (see "Drawing the paper's own macros").
+- **The author's reasons go in their words.** When they answer a comment with their reason, use it
+  and say in the reply where it went.
+
+### 5.3 Copyedits and fixes
+
+- One typo, one decision. A sentence the author reverted a wider rewrite of before is changed
+  only where it must be, and the `why` says so ("You reverted a wider rewrite of this sentence in
+  round 1 (A050); this changes one word").
+- A citation fix names the wrong source and the right one, and carries its bib entry.
+- "No words change" belongs in the `why` when it is true: the author is judging the budget too.
 
 ## 6. Open the viewer
 
@@ -183,25 +259,31 @@ Write proposals as JSON and load them with `python3 $T -d R propose --json propo
 node ~/.claude/skills/paper-trim/app/server.mjs <review-folder>
 ```
 
-The first run installs and builds the app with bun. One daemon on port 47831 serves every review
-folder (`--status`, `--stop`). Tell the author:
+The first run installs and builds the app with bun, and it rebuilds whenever its source is newer
+than the build. One daemon on port 47831 serves every review folder (`--status`, `--stop`). Tell
+the author:
 
-- the whole paper is rendered, the appendix too, with captions and footnotes marked as uncounted;
-- struck red is text leaving the paper, green is text the cut put in, yellow is what a proposal
-  would cut, and a dashed box is what it would put there instead;
+- the whole paper is rendered, the appendix too, and the documents beside it after it; with a
+  limit, what texcount does not count (captions, footnotes, `%TC:ignore` regions) is marked;
+- struck red is text leaving the paper, green is text a change put in, blue is original text a
+  revert brought back, yellow is what a proposal would replace or remove, and a dashed box is
+  what it would put there instead. Grey strike-through is the paper's *own* revision markup
+  (`\deleted`, `\DIFdel`, `\sout`), left out of the Final view as the PDF leaves it out;
+- rows marked `source` (the preamble, a `.bib`) have no place in the paper and are shown as
+  written in the panel on the right;
 - click any change or a row on the left. Keys: `y`/`x` decide and move on, `n` jumps to the next
   undecided, `u` undoes the last decision, `f` shows the paper as it will read. The panel on the
   right shows a rewrite word by word above its full before and after;
-- **Write to paper** runs `apply` on the `.tex` files. Nothing reaches the paper before that.
+- **Write to paper** runs `apply` on the files. Nothing reaches the paper before that.
 
 **Agent** in the header (with a count when threads are open) opens a panel
 carrying **your own local Claude**, connected through this repo's
-webmcp-bridge, with three tools on the page: `get_state` (budget, counts, open
-threads, what is selected), `list_threads` (the comments waiting on you) and
-`open_group` (scroll the author to one decision). So the author can answer a
-proposal by talking to you in the page rather than switching to a terminal. If
-the panel says the page is waiting to be approved, the daemon opened a tab
-asking; it connects by itself once they allow it there.
+webmcp-bridge, with three tools on the page: `get_state` (counts, the limit when
+there is one, open threads, what is selected), `list_threads` (the comments
+waiting on you) and `open_group` (scroll the author to one decision). So the
+author can answer a proposal by talking to you in the page rather than switching
+to a terminal. If the panel says the page is waiting to be approved, the daemon
+opened a tab asking; it connects by itself once they allow it there.
 
 The panel's header names the **model** answering there and offers the ones the
 adapter supports, so the author can drop to a cheaper one for a mechanical
@@ -221,27 +303,28 @@ python3 $T -d R reconcile --base X  # do the records still match what git says c
 The author does not only keep and revert. Three things come back at you, and
 the review is only as good as your answers to them.
 
-**They reword a cut.** "Use my wording…" on any edit replaces what your cut
-says with their own text — raw LaTeX, because a span can carry `\cite` and
-`\ref`. It is not a third option on the side: their wording *becomes* the
-edit's new side, so it stays one decision and reverting still restores the
-paper's original rather than their amendment. Your text is kept in `new_was`,
-which is how `history` can still show what you proposed against what they
-wrote. `amend EDIT --text "..."` does the same from the shell. An edit hidden
-inside an accepted proposal cannot be amended until that proposal is rejected —
-its text is not in the paper to change.
+**They reword a change.** "Use my wording…" on any edit replaces what your
+edit says with their own text — raw source (LaTeX in the paper), because a span
+can carry `\cite` and `\ref`. It is not a third option on the side: their
+wording *becomes* the edit's new side, so it stays one decision and reverting
+still restores the paper's original rather than their amendment. Your text is
+kept in `new_was`, which is how `history` can still show what you proposed
+against what they wrote. `amend EDIT --text "..."` does the same from the shell.
+An edit hidden inside an accepted proposal cannot be amended until that
+proposal is rejected — its text is not in the paper to change. **Amend is the
+author's wording only; never amend your own proposal.**
 
 An amendment is queued, not written: the page shows it at once (marked queued),
-but it reaches the paper, and the word count, only on `apply`. `amend` refuses
-wording that would break the paper — a bare `%`, a citation number as the PDF
-prints it (`[34]` where the span has a `\cite`), braces that no longer balance —
-and gives the wording the whitespace at the edges of the span it replaces. Those
-failures all come from copying the rendered page, so for a cut that deletes its
-span the box starts from the original's LaTeX rather than empty. To reword a
-proposal yourself, amend it: `propose` refuses a second proposal over the same
-span, even a rejected one.
+but it reaches the paper, and the word count, only on `apply`. In a LaTeX file
+`amend` refuses wording that would break the paper — a bare `%`, a citation
+number as the PDF prints it (`[34]` where the span has a `\cite`), braces that
+no longer balance — and gives the wording the whitespace at the edges of the
+span it replaces. Those failures all come from copying the rendered page, so for
+an edit that deletes its span the box starts from the original's source rather
+than empty. In a `.bib` only the braces are checked; in a plain-text letter
+nothing is.
 
-**They comment on a proposal**, and that is a thread waiting on you:
+**They comment on a decision**, and that is a thread waiting on you:
 
 ```bash
 python3 $T -d R threads                                  # what they asked for
@@ -250,11 +333,26 @@ python3 $T -d R reply <thread-id> --text "..." --resolve # what you did about it
 
 Read `threads` whenever you come back to a review. A comment changes no text,
 so `apply` deliberately leaves it open — it is owed an answer, not a decision.
-Revising a proposal that is **already accepted and written into the paper is a
-reject-and-re-propose**: reject it, `apply` so the paper goes back to what it
-said, and only then propose the new wording. Never rewrite accepted text in
-place; the author agreed to the words they read, not to whatever replaced them.
-Resolve the thread only once the new proposal exists, and name it in the reply.
+
+**You revise a proposal by replacing it**, whatever state it is in:
+
+1. `decide <gid> reject --by agent --note "replaced at the author's request (thread op-…)"`.
+2. If it had been accepted and written, `apply`, so the paper goes back to what it said. Never
+   rewrite accepted text in place; the author agreed to the words they read, not to whatever
+   replaced them.
+3. Propose the new wording with `"replaces": "<gid>"`:
+   ```json
+   [{"title": "Letter 1.2: open by saying what the new Discussion does", "category": "letter",
+     "replaces": "P01", "why": "As you asked in the comment on P01: …",
+     "edits": [{"file": "reviews/rebuttal.txt", "old": "<exact live text>", "new": "…"}]}]
+   ```
+   `propose` refuses until the old one is rejected (and, if it was accepted, written). The old
+   proposal closes: it leaves the list and the counts, `decide` on it is refused, and its threads
+   move to the replacement, which the page shows as "Revises P01".
+4. `reply <thread-id> --text "..." --resolve`, naming the new proposal.
+
+A comment on a **change already made** is answered by a proposal over its span (accepting it hides
+the change inside it); say so in the reply.
 
 **They say why**, after a revert or a reject — see §4; those notes are what a
 later round reads.
@@ -265,20 +363,60 @@ the *whole* difference from a revision — it catches text that changed with no 
 it, which `verify` cannot see. Run it before you report a number or write an audit; it exits
 non-zero and names the first differing character when the records fall short.
 
-It compares the trim pass against `--base`, so it refuses while an accepted proposal is applied
-(that text is in no revision of the base) and skips cuts the author reverted (those already hold
-the base text).
+It compares the made changes against `--base`, so it refuses while an accepted proposal is applied
+(that text is in no revision of the base) and skips changes the author reverted (those already
+hold the base text).
 
 `apply` refuses to write while any edit it needs is **stale**, meaning its text changed
 outside the review (an edit pulled from Overleaf). `verify` lists them. Then rebuild the paper,
 recount (`texcount -inc -sum main.tex` from the paper folder), and commit only when asked.
 
+## Drawing the paper's own macros
+
+The renderer reads LaTeX itself. Built in:
+
+- xcolor: `\textcolor`, `\color`, `\colorbox`, with colours from the preamble's `\definecolor`
+  (HTML, rgb, RGB, gray, cmyk), `\colorlet`, xcolor's names and expressions like `blue!40!black`;
+- soul and ulem (`\hl`, `\sout`, `\st`), the changes package (`\added`, `\deleted`, `\replaced`),
+  latexdiff (`\DIFadd`, `\DIFdel`, its markers);
+- every `\newcommand` with arguments whose body uses only commands it knows, expanded — so
+  `\newcommand\rev[1]{{\color{blue}#1}}` draws blue with no help.
+
+What it cannot read for itself it leaves as plain text: a body with `\tikz` in it, a macro made
+with `\csname` (a `\defrevision{revone}{...}` generator). For those, after `init`, read the
+preamble and write rules into `review.json`:
+
+```json
+"macros": {
+  "rev": {"color": "#636CC7"}, "revone": {"color": "RevisionOneColor"},
+  "cpt": {"style": "chip", "color": "ConceptColor"},
+  "triple": {"body": "\\cpt{#1} #2 \\cpt{#3}"},
+  "jcnote": {"style": "hide"}
+}
+```
+
+- `style`: `chip`, `code`, `em`, `b`, `sc`, `u`, `hl`, `struck`, `added`, `plain`, or `hide`
+  (drawn not at all).
+- `color`: a CSS colour or a colour the preamble defines.
+- `body`: a replacement the renderer parses, with `#1`–`#9` filled in.
+- `show`: which argument is the text (1-based; default the last). `args`: how many to read, when
+  the preamble does not say.
+
+Use the paper's real colours, from its `\definecolor`s, not ones that look close. Then open the
+viewer on a page that uses them and look. Author-note macros marked `%TC:macro \x [ignore]` are
+drawn as notes without a rule.
+
 ## Seams worth knowing
 
 - Positions are character offsets kept current by `apply`. Each edit also stores 40 characters of
   context on each side, so an edit re-anchors after unrelated changes to its file.
+- Any text file in the paper folder can be edited; binaries and build outputs (`.aux`, `.bbl`,
+  `.log`, the PDF) cannot. `%` starts a comment only in LaTeX files: in a `.bib` or a plain-text
+  letter it is a character.
 - `render` parses the LaTeX itself: sections, lists, figures, tables, `\cite` and `\ref` numbers
-  from `main.aux`, macros defined with `\newcommand` in the main file, `%TC:macro … [ignore]` notes.
-  A `\ref` to a label that is not built yet shows `??` until the paper is compiled again.
+  from `main.aux`, macros from the main file's preamble, `%TC:macro … [ignore]` notes,
+  `%TC:ignore` regions. A `\ref` to a label that is not built yet shows `??` until the paper is
+  compiled again. A plain-text document is laid out by line: blank lines end a paragraph, a line
+  of `=====` is a rule, and a line framed by two rules (or a markdown `#` line) is a heading.
 - The daemon only reads, and runs the script for every change. Locks follow thematic-analysis's
   protocol (`.inbox.lock`, `.apply.lock`), and `apply` only marks the operations it read as applied.

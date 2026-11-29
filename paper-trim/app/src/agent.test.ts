@@ -77,15 +77,36 @@ describe('snapshot and context', () => {
     expect(formatContext(s)).toContain('A007');
   });
 
-  test('says under when the paper is inside the budget', () => {
-    expect(formatContext(snapshot('/r', state({ words_now: 13000 }), null))).toContain('200 under');
+  test('says under when the author\'s decisions leave the paper inside the limit', () => {
+    expect(formatContext(snapshot('/r', state({ projected: 13000 }), null))).toContain('200 under');
+  });
+
+  test('measures the gap from the projection, as the meter does, not from words now', () => {
+    // 13,759 now, but the author's pending decisions bring it to 13,150: the agent must read
+    // the same gap the author sees.
+    const s = snapshot('/r', state({ words_now: 13759, projected: 13150 }), null);
+    expect(s.over_by).toBe(-50);
+    expect(formatContext(s)).toContain('13759 words now, 13150 with the author\'s decisions');
+    expect(formatContext(s)).toContain('50 under');
+  });
+
+  test('says nothing about a limit when the review has none', () => {
+    const text = formatContext(snapshot('/r', state({ budget: null, title: 'R&R' }), null));
+    expect(text).not.toMatch(/limit|budget|over|under/);
+    expect(text).toContain('13759 words now');
+  });
+
+  test('speaks of made changes, not cuts', () => {
+    const text = formatContext(snapshot('/r', state(), null));
+    expect(text).toContain('Made changes: 201');
+    expect(text).not.toMatch(/\bcuts?\b/i);
   });
 
   test('survives a state that has not loaded', () => {
     const s = snapshot('/r', null, null);
     expect(s.over_by).toBeNull();
     expect(s.counts).toEqual(EMPTY_COUNTS);
-    expect(formatContext(s)).toContain('unknown');
+    expect(formatContext(s)).toContain('Nothing is selected');
   });
 });
 
@@ -97,11 +118,19 @@ describe('instructions', () => {
     expect(text).toContain('trim.py -d');
   });
 
-  test('spells out reject-and-re-propose for accepted proposals', () => {
-    // The owner chose this over amending in place: the paper must go back to
-    // what it said before new wording arrives.
-    expect(text).toMatch(/REJECT IT FIRST/);
-    expect(text).toContain('Never rewrite accepted text in place.');
+  test('spells out revising by replacement', () => {
+    // The owner chose this over amending in place (2026-11-26), and chose it for
+    // every proposal (2026-11-29): reject, write the rejection if it was
+    // accepted, then propose with "replaces". Amend is only the author's.
+    expect(text).toMatch(/REPLACING it/);
+    expect(text).toContain('"replaces": "<gid>"');
+    expect(text).toContain('Never rewrite accepted text in place');
+    expect(text).toContain('never amend your own proposal');
+  });
+
+  test('frames the review as a revision, not a trim', () => {
+    expect(text).toMatch(/review a revision of a LaTeX paper/);
+    expect(text).not.toMatch(/word budget/);
   });
 
   test('tells the agent git is the authority before it reports', () => {
