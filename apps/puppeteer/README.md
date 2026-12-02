@@ -1,0 +1,93 @@
+# Prompter
+
+A floating teleprompter for the symposium demo. It listens to you, works out where you are in
+`../demos/script-v2.md`, and shows the line you're on, what to do next and what to say next. Speech
+is recognised on this Mac (Apple's on-device recogniser); no audio leaves it or is saved.
+
+```bash
+bash support/make-app.sh          # builds build/Prompter.app
+open build/Prompter.app           # or: open build/Prompter.app --args --script other.md
+```
+
+## Using it
+
+- **⌃⌥P starts listening.** The clock starts the first time you do. These shortcuts work from any app,
+  so you never have to click into the prompter during the demo.
+- **What you see:** every line is the same size, so nothing reflows. The line you're on has a teal
+  bar, and the words you've said in it turn teal. The script rolls up smoothly as you speak: the
+  reading line, about a third of the way down, moves through the current line as you say it, so the
+  next line is already in place when you reach it. Below are the next action (amber, **DO** when
+  it's time) and the next line. Lines for an agent wait have a blue bar. The screen pane (along the
+  bottom of a tall window, down the side of a wide one) shows the screenshot for your next action.
+- **Out of order:** it keeps track of which lines you've said, paraphrase included. A line you move
+  past without saying keeps an amber bar and stays bright, and the header shows "N skipped". Go back
+  and say it, and it's ticked off while the highlight stays where you'd got to. The amber marks only
+  cover the step you're speaking in, so a finished step stops nagging. Moving forward by hand (⌃⌥↓,
+  ⌃⌥→) counts the lines passed as done.
+- **"Did I forget to cover anything?"** Ask that out loud (or "did I miss anything", "have I
+  forgotten anything", the same with "we", or press ⌃⌥F) and a card lists the five lines you most recently moved past
+  without saying, with their steps (wait-line filler, one-word asides and lines you skipped by hand
+  are left out). Tick a line off once you've covered it, or to drop it; Continue closes the card,
+  and so do 10 seconds without moving the mouse over it or clicking.
+- **When it's wrong:** ⌃⌥↓ / ⌃⌥↑ move a line, ⌃⌥→ goes to the next step, ⌃⌥← to the start of the
+  step. Clicking any line also jumps there, and it carries on following you from there.
+- **⌃⌥C copies the next prompt to paste** (the `code` in the next action), so steps 8, 9 and 15 are
+  paste, not type.
+- **The clock:** elapsed time, how far ahead or behind the script's checkpoints you are, when you'll
+  finish at this rate, and the next checkpoint. If the projected finish passes 12:00 it turns amber,
+  and the first running-late cut from the script that's still ahead appears.
+- **Editing the script:** save `script-v2.md` and it reloads within a second, keeping your place.
+  Quoted `>` lines are what it follows; `▸` lines are actions; `*Wait line…*` marks a wait block.
+- **Screen sharing:** the window asks macOS to keep it out of screen captures (View → Visible in
+  Screen Sharing turns that off). Check it with your actual call app before relying on it, or share
+  only the browser window.
+
+## Playing a recording into it
+
+Run the app's binary from the repo root with `--play`:
+
+```bash
+P=plan/presentations/teleprompter/build/Prompter.app/Contents/MacOS/Prompter
+$P --play plan/presentations/demos/practice1-v2/practice1-v2.mkv              # practice 1, normal speed
+$P --play plan/presentations/demos/practice1-v2/practice1-v2.mkv --speed 1.5 --from 6:30
+```
+
+It plays the recording and feeds the prompter what Apple's recogniser heard in it, in time with the
+audio, as if you were saying it live. While it plays (click the prompter window first):
+
+| Key | |
+| --- | --- |
+| Space | pause / resume |
+| `[` `]` | slower / faster, 0.5× to 4× in steps of 0.25, pitch kept |
+| `,` `.` | back / ahead 10 s (going back rewinds the prompter too) |
+
+- `--speed` and `--from` (seconds or `M:SS`) set where it starts; the keys change it from there.
+- It needs a record of what was heard: `NAME-apple.jsonl` (or `NAME-words.json`), beside the
+  recording or in `testdata/`. Practice 1 and the voice-clone track have theirs. For a new
+  recording, make one with `$P --replay RECORDING --out testdata/NAME-apple.jsonl` (about a third of
+  the recording's length).
+- `.mkv` and `.webm` screen recordings are converted once with ffmpeg and cached in
+  `~/Library/Caches/dev.local.prompter`; the first start takes a few seconds longer.
+- `--heard FILE` on its own (no `--play`) replays silently; `--heard` with `--play` picks the record.
+
+## How it follows you
+
+`Sources/PrompterCore/Tracker.swift`. Each new word, it aligns your last 14 words against the next
+six lines, giving rare words more weight than common ones. It moves forward only when the new evidence
+is strong enough for how far ahead the match is: one distinctive word moves it to the next line; a
+jump of two or more lines needs several words and is only taken once the next words confirm it. Ad-libs
+match nothing and silence brings no words, so it holds its place. After about 24 words with no match,
+it searches further ahead.
+
+## Testing
+
+```bash
+swift test                                                   # parser, tracker, pace
+.build/release/prompter-eval ../demos/script-v2.md testdata/practice1-v2-apple.jsonl   # score the tracker
+build/Prompter.app/Contents/MacOS/Prompter --replay AUDIO --out PARTIALS.jsonl --speed 3
+```
+
+`prompter-eval` takes whisper.cpp word timings (`whisper-cli -ml 1 -sow -oj`) or the JSONL that
+`--replay` writes from Apple's recogniser, and prints each move with the words that caused it. Run
+`--replay` with `open -W -n build/Prompter.app --args …` so macOS attributes the speech permission to
+the app.
