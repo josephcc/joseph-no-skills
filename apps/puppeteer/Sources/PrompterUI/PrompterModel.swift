@@ -1,8 +1,9 @@
-import AppKit
 import AVFoundation
 import Foundation
 import PrompterCore
 import SwiftUI
+
+enum PrompterKey { case up, down, left, right, space, leftBracket, rightBracket, comma, period }
 
 struct RecallCard: Equatable {
   var lines: [Int]
@@ -65,14 +66,16 @@ final class PrompterModel: ObservableObject {
   private let mic = MicListener()
   private var fileDate: Date?
   private var timers: [Timer] = []
-  private var thumbnails: [String: NSImage] = [:]
+  private var thumbnails: [String: PlatformImage] = [:]
+  /// iPhone/iPad: the Files picker for opening another script is showing.
+  @Published var importing = false
 
-  static let defaultScript = URL(fileURLWithPath:
-    "/Users/josephc/git/s2/science-kg/plan/presentations/demos/script-v2.md")
+  static var defaultScript: URL { Platform.defaultScript }
 
   init(scriptURL: URL?) {
+    let saved = UserDefaults.standard.string(forKey: "scriptPath").map { URL(fileURLWithPath: $0) }
     let url = scriptURL
-      ?? UserDefaults.standard.string(forKey: "scriptPath").map { URL(fileURLWithPath: $0) }
+      ?? saved.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
       ?? Self.defaultScript
     self.scriptURL = url
     let s = Self.read(url)
@@ -125,7 +128,11 @@ final class PrompterModel: ObservableObject {
   }
 
   func open(_ url: URL) {
-    UserDefaults.standard.set(url.path, forKey: "scriptPath")
+    if url == Self.defaultScript {
+      UserDefaults.standard.removeObject(forKey: "scriptPath")
+    } else {
+      UserDefaults.standard.set(url.path, forKey: "scriptPath")
+    }
     scriptURL = url
     load(keepPlace: false)
   }
@@ -388,6 +395,62 @@ final class PrompterModel: ObservableObject {
 
   static func clampRate(_ r: Double) -> Double { min(4, max(0.5, (r * 4).rounded() / 4)) }
 
+  // MARK: - Commands
+
+  /// Everything a key, a hotkey, a menu item or a button can ask for. The Mac and iPhone/iPad
+  /// shells map their own inputs onto these, so the behaviour behind them is written once.
+  enum Command {
+    case nextLine, prevLine, nextStep, prevStep
+    case toggleListening, copyPrompt, restart, recall
+    case larger, smaller, toggleScreens, openScript, useBuiltInScript
+    case togglePause, slower, faster, back10, ahead10
+  }
+
+  /// Plain keys, from the Mac keyboard or one paired with an iPhone/iPad. While a recording plays,
+  /// space and [ ] , . control it; otherwise space moves on a line.
+  func command(for key: PrompterKey) -> Command? {
+    if playback != nil {
+      switch key {
+      case .space: return .togglePause
+      case .leftBracket: return .slower
+      case .rightBracket: return .faster
+      case .comma: return .back10
+      case .period: return .ahead10
+      default: break
+      }
+    }
+    switch key {
+    case .down, .space: return .nextLine
+    case .up: return .prevLine
+    case .right: return .nextStep
+    case .left: return .prevStep
+    default: return nil
+    }
+  }
+
+  func perform(_ c: Command) {
+    switch c {
+    case .nextLine: nextLine()
+    case .prevLine: prevLine()
+    case .nextStep: nextStep()
+    case .prevStep: prevStep()
+    case .toggleListening: toggleListening()
+    case .copyPrompt: copyNextPrompt()
+    case .restart: restart()
+    case .recall: showRecall()
+    case .larger: scale = min(2.2, scale + 0.1)
+    case .smaller: scale = max(0.6, scale - 0.1)
+    case .toggleScreens: showImages.toggle()
+    case .openScript: importing = true
+    case .useBuiltInScript: open(Self.defaultScript)
+    case .togglePause: togglePause()
+    case .slower: changeRate(by: -0.25)
+    case .faster: changeRate(by: 0.25)
+    case .back10: skip(-10)
+    case .ahead10: skip(10)
+    }
+  }
+
   // MARK: - Moving by hand
 
   func nextLine() { tracker.nextUnit() }
@@ -418,8 +481,7 @@ final class PrompterModel: ObservableObject {
   }
 
   func copy(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    Platform.copy(text)
     say("Copied: \(text.prefix(48))…")
   }
 
@@ -456,7 +518,11 @@ final class PrompterModel: ObservableObject {
 
   func actionState(_ item: Item) -> ActionState { tracker.actionState(item) }
 
-  var hasScreens: Bool { script.items.contains { $0.kind == .image && $0.imagePath != nil } }
+  /// Whether the script has screenshots that can be found (a script opened on its own from Files
+  /// on iPhone comes without them).
+  var hasScreens: Bool {
+    script.items.contains { $0.kind == .image && $0.imagePath.map(FileManager.default.fileExists) == true }
+  }
 
   /// The screenshots for what you do next: those before the current line if you haven't started it,
   /// else those before the next line. With none there, the screen you should be on now.
@@ -475,9 +541,9 @@ final class PrompterModel: ObservableObject {
     alt.replacingOccurrences(of: #"^Video [0-9:.]+:\s*"#, with: "", options: .regularExpression)
   }
 
-  func thumbnail(_ path: String) -> NSImage? {
+  func thumbnail(_ path: String) -> PlatformImage? {
     if let img = thumbnails[path] { return img }
-    let img = NSImage(contentsOfFile: path)
+    let img = PlatformImage(contentsOfFile: path)
     thumbnails[path] = img
     return img
   }
@@ -534,7 +600,7 @@ final class PrompterModel: ObservableObject {
     if let loadError { return loadError }
     switch listenState {
     case .unavailable(let msg): return msg
-    case .off: return "Not listening · ⌃⌥P to listen"
+    case .off: return Platform.isMac ? "Not listening · ⌃⌥P to listen" : "Not listening · tap the mic to listen"
     case .listening: return heardText.isEmpty ? "Listening…" : "…" + heardText
     }
   }

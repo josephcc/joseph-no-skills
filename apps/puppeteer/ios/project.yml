@@ -1,0 +1,57 @@
+# The iPhone/iPad app. Generate the Xcode project with:  xcodegen generate --spec ios/project.yml
+# Everything but the entry point (Sources/App.swift) is the shared PrompterUI package one level up.
+name: Prompter
+options:
+  bundleIdPrefix: dev.local
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  teleprompter:
+    path: ..
+targets:
+  PrompterTouch:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      # The demo script and its screenshots, bundled at build time; rebuild after editing them.
+      - path: ../../demos/script-v2.md
+        buildPhase: resources
+      - path: ../../demos/v2-snapshots
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: teleprompter
+        product: PrompterUI
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Prompter
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSMicrophoneUsageDescription: Prompter listens to you to follow your place in the script. Audio is recognised on this device and not saved.
+        NSSpeechRecognitionUsageDescription: Prompter turns what you say into words, on this device, to follow your place in the script.
+        # Scripts can be dropped into the app from Finder (the device's Files tab) or opened from Files.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    settings:
+      base:
+        PRODUCT_NAME: Prompter
+        PRODUCT_BUNDLE_IDENTIFIER: dev.local.prompter.touch
+        DEVELOPMENT_TEAM: QNY3ND2L59
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""

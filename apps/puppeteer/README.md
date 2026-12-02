@@ -9,6 +9,39 @@ bash support/make-app.sh          # builds build/Prompter.app
 open build/Prompter.app           # or: open build/Prompter.app --args --script other.md
 ```
 
+## iPhone and iPad
+
+The same app, full screen, for an iPhone or iPad propped beside the laptop or under the camera.
+
+```bash
+bash support/make-ios.sh          # build and install on the connected iPhone/iPad (unlock it first)
+```
+
+Or open it in Xcode: `xcodegen generate --spec ios/project.yml`, open `ios/Prompter.xcodeproj`,
+pick your device and Run. It is signed for your team; the bundle id is `dev.local.prompter.touch`.
+
+- **The script is built in**, with its screenshots, so rerun `make-ios.sh` after editing
+  `script-v2.md`. To use another script without rebuilding, ⋯ → *Open a script…* picks a `.md`
+  from Files (screenshots don't come with it).
+- **The control bar** does what the Mac's ⌃⌥ hotkeys do: start of step, previous line, listen,
+  next line, next step, and the "did I forget anything?" checklist; ⋯ has copy prompt, restart,
+  text size and screenshots. A paired keyboard's arrows and space work too. Copy prompt reaches the
+  Mac through Universal Clipboard.
+- **The screen stays on** while the app is open.
+- **To try it without talking**, play the practice recording on the Mac near the phone and tap
+  the mic: it follows the recording through the phone's microphone.
+
+## How the code is laid out
+
+- `PrompterCore`: script parsing, the tracker, coverage, pace and the trigger phrases. Foundation
+  only, the same on every platform, and where all the tests are.
+- `PrompterUI`: the app for every platform: the model, all the views, speech recognition, and the
+  `Command` list every key, hotkey, menu item and button maps onto. `Platform.swift` holds the few
+  differences (images, clipboard, the default script, audio conversion). `MacShell.swift` (the
+  floating panel, hotkeys, menu, command line) and `TouchShell.swift` (full screen, control bar,
+  Files) are the only platform-specific UI.
+- `Sources/Prompter/main.swift` and `ios/Sources/App.swift`: one-line entry points.
+
 ## Using it
 
 - **⌃⌥P starts listening.** The clock starts the first time you do. These shortcuts work from any app,

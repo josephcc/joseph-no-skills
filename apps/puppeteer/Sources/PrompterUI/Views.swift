@@ -1,4 +1,3 @@
-import AppKit
 import PrompterCore
 import SwiftUI
 
@@ -19,9 +18,14 @@ struct PrompterView: View {
         }
         .animation(.easeOut(duration: 0.15), value: model.recall)
       }
+      #if os(macOS)
       FooterView(model: model)
+      #else
+      ControlBar(model: model)
+      #endif
     }
-    .ignoresSafeArea(.container, edges: .top)  // the header sits in the title bar, beside the buttons
+    // On the Mac the header sits in the title bar, beside the window buttons.
+    .ignoresSafeArea(.container, edges: Platform.isMac ? .top : [])
     .foregroundStyle(.white)
   }
 
@@ -142,7 +146,7 @@ struct ScreenPane: View {
         ForEach(screens.items) { item in
           VStack(alignment: .leading, spacing: 3) {
             if let path = item.imagePath, let img = model.thumbnail(path) {
-              Image(nsImage: img)
+              Image(platformImage: img)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -187,15 +191,18 @@ struct HeaderView: View {
           .foregroundStyle(model.clockStart == nil ? .white.opacity(0.4) : .white)
           .fixedSize()
         if let p = model.paceInfo {
-          Text(p.text)
-            .font(.system(size: 12 * s, weight: .medium).monospacedDigit())
-            .foregroundStyle(p.color)
-            .lineLimit(1)
-            .truncationMode(.tail)
+          // The whole readout if it fits, else just how far ahead or behind (narrow iPhones).
+          ViewThatFits(in: .horizontal) {
+            Text(p.text).fixedSize()
+            Text(p.text.components(separatedBy: " · ").first ?? "").fixedSize()
+            Color.clear.frame(width: 0)
+          }
+          .font(.system(size: 12 * s, weight: .medium).monospacedDigit())
+          .foregroundStyle(p.color)
         }
       }
       .frame(height: max(24, 24 * s))
-      .padding(.leading, 62)  // beside the window buttons
+      .padding(.leading, Platform.isMac ? 62 : 0)  // beside the Mac window buttons
       HStack(spacing: 8) {
         if !model.tracker.skipped.isEmpty {
           chip("\(model.tracker.skipped.count) skipped", fill: amber, text: .black)
@@ -221,7 +228,7 @@ struct HeaderView: View {
       .frame(height: 17 * s)
     }
     .padding(.horizontal, 16)
-    .padding(.top, 5)
+    .padding(.top, Platform.isMac ? 5 : 8)
     .padding(.bottom, 8)
   }
 
