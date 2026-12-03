@@ -8,6 +8,8 @@ protocol SpeechSession: AnyObject {
   var onResult: ((_ text: String, _ isFinal: Bool, _ task: Int) -> Void)? { get set }
   var onTaskEnded: ((_ task: Int) -> Void)? { get set }
   var onFatal: ((_ message: String) -> Void)? { get set }
+  /// Words from the script to listen out for (jargon). Only the original recogniser uses them.
+  var contextualStrings: [String] { get set }
   /// Starts; `ready` is called once audio can be appended (the new recogniser may first download
   /// its model).
   func begin(ready: @escaping () -> Void)
@@ -123,10 +125,50 @@ final class RecognitionSession: SpeechSession {
 
 /// The microphone feeding a recognition session, with a level meter.
 final class MicListener {
-  let session = RecognitionSession()
+  var onResult: ((_ text: String, _ isFinal: Bool, _ task: Int) -> Void)?
+  var onTaskEnded: ((_ task: Int) -> Void)?
+  var onFatal: ((_ message: String) -> Void)?
   var onLevel: ((Float) -> Void)?
+  var contextualStrings: [String] = [] {
+    didSet { lock.withLock { session }.contextualStrings = contextualStrings }
+  }
+  /// The recogniser in use: the newer one where this device can run it, else the original. If the
+  /// newer one fails (say its model can't be downloaded), it falls back to the original for good.
+  private(set) var speechEngine: SpeechEngine
+  private var session: SpeechSession
+  /// The audio thread reads `session` while a fallback may replace it.
+  private let lock = NSLock()
   private let engine = AVAudioEngine()
   private(set) var running = false
+
+  /// The newer recogniser where this device can run it: on the iPhone Air it got more words right
+  /// (202 vs 194 of 212) at about the same delay (README, "Comparing recognisers").
+  init() {
+    if let newer = SpeechEngine.analyzer.makeSession() {
+      session = newer
+      speechEngine = .analyzer
+    } else {
+      session = RecognitionSession()
+      speechEngine = .apple
+    }
+    wire(session)
+  }
+
+  private func wire(_ s: SpeechSession) {
+    s.contextualStrings = contextualStrings
+    s.onResult = { [weak self] text, isFinal, task in self?.onResult?(text, isFinal, task) }
+    s.onTaskEnded = { [weak self] task in self?.onTaskEnded?(task) }
+    s.onFatal = { [weak self] msg in self?.failed(msg) }
+  }
+
+  private func failed(_ message: String) {
+    guard speechEngine == .analyzer else { onFatal?(message); return }
+    let original = RecognitionSession()
+    wire(original)
+    lock.withLock { session = original }
+    speechEngine = .apple
+    if running { original.begin(ready: {}) }
+  }
 
   static func authorize(_ done: @escaping (String?) -> Void) {
     SFSpeechRecognizer.requestAuthorization { status in
@@ -157,14 +199,15 @@ final class MicListener {
     input.removeTap(onBus: 0)
     input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
       guard let self else { return }
-      self.session.append(buffer)
+      self.lock.withLock { self.session }.append(buffer)
       let level = Self.level(buffer)
       DispatchQueue.main.async { self.onLevel?(level) }
     }
     engine.prepare()
     try engine.start()
     running = true
-    session.begin()
+    // The newer recogniser takes a second or two to start; it keeps the audio until then.
+    session.begin(ready: {})
   }
 
   func stop() {

@@ -91,10 +91,10 @@ final class PrompterModel: ObservableObject {
     tracker = Tracker(script: s.script)
     pace = Pace(script: s.script)
     fileDate = Self.modified(url)
-    mic.session.contextualStrings = Self.vocabulary(s.script)
-    mic.session.onResult = { [weak self] text, isFinal, task in self?.heard(text, isFinal: isFinal, task: task) }
-    mic.session.onTaskEnded = { [weak self] _ in self?.feed.taskEnded() }
-    mic.session.onFatal = { [weak self] msg in
+    mic.contextualStrings = Self.vocabulary(s.script)
+    mic.onResult = { [weak self] text, isFinal, task in self?.heard(text, isFinal: isFinal, task: task) }
+    mic.onTaskEnded = { [weak self] _ in self?.feed.taskEnded() }
+    mic.onFatal = { [weak self] msg in
       self?.mic.stop()
       self?.listenState = .unavailable(msg)
     }
@@ -157,7 +157,7 @@ final class PrompterModel: ObservableObject {
     script = s.script
     loadError = s.error
     pace = Pace(script: s.script)
-    mic.session.contextualStrings = Self.vocabulary(s.script)
+    mic.contextualStrings = Self.vocabulary(s.script)
     var t = Tracker(script: s.script)
     if keepPlace, !old.units.isEmpty, !s.script.units.isEmpty, tracker.position >= 0 {
       t.jump(toUnit: Self.match(old.units[oldFocus], in: s.script, near: oldFocus))
@@ -624,7 +624,9 @@ final class PrompterModel: ObservableObject {
     switch listenState {
     case .unavailable(let msg): return msg
     case .off: return Platform.isMac ? "Not listening · ⌃⌥P to listen" : "Not listening · tap the mic to listen"
-    case .listening: return heardText.isEmpty ? "Listening…" : "…" + heardText
+    case .listening:
+      guard heardText.isEmpty else { return "…" + heardText }
+      return mic.speechEngine == .analyzer ? "Listening (new recogniser)…" : "Listening…"
     }
   }
 }

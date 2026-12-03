@@ -168,5 +168,7 @@ python3 support/compare-recognisers.py 88 apple.jsonl analyzer.jsonl
 ```
 
 On the iPhone Air (iOS 27.2, 2 Dec 2026), on 90 s of practice 1: the original recogniser got 194 of
-212 words with a median delay of 0.72 s; the new one 202 of 212 at 0.82 s. More accurate, not
-faster, so the live app keeps the original.
+212 words with a median delay of 0.72 s; the new one 202 of 212 at 0.82 s: more accurate, about as
+fast. So the live mic uses the new one wherever the device can run it (the iPhone Air; not this Mac
+on macOS 15, and probably not the iPad mini 6), and the original everywhere else. "Listening (new
+recogniser)…" shows which. If the new one fails to start, it falls back to the original.

@@ -11,17 +11,29 @@ final class AnalyzerSession: SpeechSession {
   var onResult: ((_ text: String, _ isFinal: Bool, _ task: Int) -> Void)?
   var onTaskEnded: ((_ task: Int) -> Void)?
   var onFatal: ((_ message: String) -> Void)?
+  /// SpeechTranscriber can't use these (only DictationTranscriber, the original model, can).
+  var contextualStrings: [String] = []
 
   private var analyzer: SpeechAnalyzer?
+  /// Which `begin()` this is, passed on as the task, so results from a stopped run are ignored.
+  private var run = 0
   private var results: Task<Void, Never>?
   private var transcript = VolatileTranscript()
   private let lock = NSLock()
   private var input: AsyncStream<AnalyzerInput>.Continuation?
   private var format: AVAudioFormat?
-  /// Used on the audio thread only.
+  /// Audio from the live mic while the recogniser starts, fed in once it's ready.
+  private var pending: [AVAudioPCMBuffer] = []
+  private var accepting = false
   private var converter: AVAudioConverter?
 
   func begin(ready: @escaping () -> Void) {
+    run += 1
+    transcript = VolatileTranscript()
+    lock.withLock {
+      accepting = true
+      pending = []
+    }
     Task { @MainActor in
       do {
         try await self.start()
@@ -43,12 +55,13 @@ final class AnalyzerSession: SpeechSession {
     let analyzer = SpeechAnalyzer(modules: [transcriber])
     try await analyzer.prepareToAnalyze(in: format)
     let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
+    let run = self.run
     results = Task { [weak self] in
       do {
         for try await result in transcriber.results {
           let text = String(result.text.characters)
           let isFinal = result.isFinal
-          await MainActor.run { self?.deliver(text, isFinal: isFinal) }
+          await MainActor.run { self?.deliver(text, isFinal: isFinal, run: run) }
         }
       } catch {
         await MainActor.run { self?.onFatal?("The new speech recogniser stopped: \(error.localizedDescription)") }
@@ -59,33 +72,61 @@ final class AnalyzerSession: SpeechSession {
     lock.withLock {
       input = continuation
       self.format = format
+      for buffer in pending {
+        if let converted = convert(buffer, to: format) { continuation.yield(AnalyzerInput(buffer: converted)) }
+      }
+      pending = []
     }
   }
 
-  @MainActor private func deliver(_ text: String, isFinal: Bool) {
-    onResult?(transcript.apply(text, isFinal: isFinal), false, 1)
+  @MainActor private func deliver(_ text: String, isFinal: Bool, run: Int) {
+    guard run == self.run else { return }
+    onResult?(transcript.apply(text, isFinal: isFinal), false, run)
   }
 
   func append(_ buffer: AVAudioPCMBuffer) {
-    lock.lock()
-    let input = input, format = format
-    lock.unlock()
-    guard let input, let converted = convert(buffer, to: format) else { return }
-    input.yield(AnalyzerInput(buffer: converted))
+    lock.withLock {
+      guard accepting else { return }
+      guard let input else {
+        // Still starting: keep up to about 10 s of audio.
+        if pending.count < 250, let copy = Self.copy(buffer) { pending.append(copy) }
+        return
+      }
+      if let converted = convert(buffer, to: format) { input.yield(AnalyzerInput(buffer: converted)) }
+    }
   }
 
   func end() {
-    lock.lock()
-    let input = input
-    self.input = nil
-    lock.unlock()
+    let input = lock.withLock {
+      let input = self.input
+      self.input = nil
+      accepting = false
+      pending = []
+      return input
+    }
     input?.finish()
+    let run = self.run
     Task { @MainActor in
       try? await self.analyzer?.finalizeAndFinishThroughEndOfInput()
       await self.results?.value
-      self.onResult?(self.transcript.text, true, 1)
-      self.onTaskEnded?(1)
+      guard run == self.run else { return }
+      self.onResult?(self.transcript.text, true, run)
+      self.onTaskEnded?(run)
     }
+  }
+
+  /// The mic's buffers may be reused once its callback returns, so the ones kept are copied.
+  private static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    guard let src = buffer.floatChannelData,
+          let out = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength),
+          let dst = out.floatChannelData else { return nil }
+    out.frameLength = buffer.frameLength
+    let stride = buffer.format.isInterleaved ? Int(buffer.format.channelCount) : 1
+    let channels = buffer.format.isInterleaved ? 1 : Int(buffer.format.channelCount)
+    for c in 0..<channels {
+      dst[c].update(from: src[c], count: Int(buffer.frameLength) * stride)
+    }
+    return out
   }
 
   /// The analyser takes one audio format; anything else silently produces nothing.
