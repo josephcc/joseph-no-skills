@@ -62,6 +62,8 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
   next line is already in place when you reach it. Below are the next action (amber, **DO** when
   it's time) and the next line. Lines for an agent wait have a blue bar. The screen pane (along the
   bottom of a tall window, down the side of a wide one) shows the screenshot for your next action.
+  Along the bottom it is only as tall as its screenshots and captions, up to 42% of the window, and
+  the script gets the rest.
 - **Out of order:** it keeps track of which lines you've said, paraphrase included. A line you move
   past without saying keeps an amber bar and stays bright, and the header shows "N skipped". Go back
   and say it, and it's ticked off while the highlight stays where you'd got to. The amber marks only

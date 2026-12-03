@@ -49,7 +49,8 @@ struct PrompterView: View {
   }
 
   /// The script, plus a pane for the next screen: along the bottom of a tall window, down the side of
-  /// a wide one. Its size depends only on the window, so nothing shifts as you move through the script.
+  /// a wide one. Along the bottom, the pane is only as tall as its screenshots (up to 42% of the
+  /// height) and the script takes the rest, so nothing is left empty under them.
   @ViewBuilder
   func content(_ size: CGSize) -> some View {
     let w = size.width, h = size.height
@@ -57,19 +58,17 @@ struct PrompterView: View {
     if !model.showImages || !model.hasScreens {
       ScriptView(model: model)
     } else if h > w * 0.75 {
-      // Room for two screens stacked, up to 42% of the height; fixed for a given window.
-      let paneH = min(2 * (w - 20) / screenAspect + 2 * chrome, h * 0.42)
       VStack(spacing: 0) {
         ScriptView(model: model)
         Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
-        ScreenPane(model: model).frame(width: w, height: paneH)
+        ScreenPane(model: model, width: w, maxHeight: h * 0.42)
       }
     } else {
-      let paneW = min(w * 0.34, (h - chrome) * screenAspect + 20)
+      let paneW = min(w * 0.34, (h - chrome) * PaneLayout.aspect + 20)
       HStack(spacing: 0) {
         ScriptView(model: model)
         Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1)
-        ScreenPane(model: model).frame(width: paneW, height: h)
+        ScreenPane(model: model, width: paneW, maxHeight: h).frame(height: h, alignment: .top)
       }
     }
   }
@@ -146,46 +145,63 @@ struct RecallView: View {
   }
 }
 
-/// Width over height of the demo screenshots.
-private let screenAspect: CGFloat = 1.62
+/// How big the screenshots in the pane are: as wide as the pane, unless that would make it taller
+/// than `maxHeight`, in which case as tall as fits. The pane is exactly `height` tall.
+struct PaneLayout {
+  /// Width over height of the demo screenshots.
+  static let aspect: CGFloat = 1.62
+  static let padding: CGFloat = 10, spacing: CGFloat = 6, gap: CGFloat = 3
+  let label: CGFloat, caption: CGFloat, imageHeight: CGFloat, height: CGFloat
+
+  init(count: Int, width: CGFloat, maxHeight: CGFloat, scale s: CGFloat) {
+    let n = CGFloat(max(1, count))
+    label = 20 * s
+    caption = 30 * s
+    let fixed = 2 * Self.padding + label + n * (Self.spacing + Self.gap + caption)
+    imageHeight = max(40, min((width - 2 * Self.padding) / Self.aspect, (maxHeight - fixed) / n))
+    height = fixed + n * imageHeight
+  }
+}
 
 struct ScreenPane: View {
   @ObservedObject var model: PrompterModel
+  let width: CGFloat
+  /// The most it may take; it is only as tall as its screenshots need.
+  let maxHeight: CGFloat
 
   var body: some View {
     let s = model.scale
     let screens = model.screens
-    let label: CGFloat = 20 * s, caption: CGFloat = 30 * s
-    GeometryReader { geo in
-      // Screens stack, each as large as the pane allows with its caption under it.
-      let n = CGFloat(max(1, screens.items.count))
-      let imageH = max(40, (geo.size.height - 20 - label - n * caption) / n)
-      VStack(alignment: .leading, spacing: 6) {
-        Text(screens.label)
-          .font(.system(size: 10.5 * s, weight: .bold))
-          .tracking(0.8)
-          .foregroundStyle(teal.opacity(0.85))
-          .frame(height: label, alignment: .bottomLeading)
-        ForEach(screens.items) { item in
-          VStack(alignment: .leading, spacing: 3) {
-            if let path = item.imagePath, let img = model.thumbnail(path) {
-              Image(platformImage: img)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .frame(maxWidth: geo.size.width - 20, maxHeight: imageH, alignment: .topLeading)
-            }
-            Text(PrompterModel.caption(item.text))
-              .font(.system(size: 11 * s))
-              .foregroundStyle(.white.opacity(0.55))
-              .lineLimit(2)
-              .frame(height: caption, alignment: .topLeading)
+    let p = PaneLayout(count: screens.items.count, width: width, maxHeight: maxHeight, scale: s)
+    let inner = width - 2 * PaneLayout.padding
+    VStack(alignment: .leading, spacing: PaneLayout.spacing) {
+      Text(screens.label)
+        .font(.system(size: 10.5 * s, weight: .bold))
+        .tracking(0.8)
+        .foregroundStyle(teal.opacity(0.85))
+        .frame(height: p.label, alignment: .bottomLeading)
+      ForEach(screens.items) { item in
+        VStack(alignment: .leading, spacing: PaneLayout.gap) {
+          if let path = item.imagePath, let img = model.thumbnail(path) {
+            // Sized exactly, so the caption sits right under the picture.
+            let a = img.size.height > 0 ? img.size.width / img.size.height : PaneLayout.aspect
+            let h = min(p.imageHeight, inner / a)
+            Image(platformImage: img)
+              .resizable()
+              .aspectRatio(contentMode: .fit)
+              .clipShape(RoundedRectangle(cornerRadius: 6))
+              .frame(width: h * a, height: h)
           }
+          Text(PrompterModel.caption(item.text))
+            .font(.system(size: 11 * s))
+            .foregroundStyle(.white.opacity(0.55))
+            .lineLimit(2)
+            .frame(width: inner, height: p.caption, alignment: .topLeading)
         }
-        Spacer(minLength: 0)
       }
-      .padding(10)
     }
+    .padding(PaneLayout.padding)
+    .frame(width: width, alignment: .leading)
     .background(Color.white.opacity(0.03))
     // Swipe or scroll here to move a line, like ↓ and ↑: up for the next line, down for the previous.
     .onSwipeLines { n in
