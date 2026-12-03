@@ -87,7 +87,8 @@ struct ControlBar: View {
       button("chevron.down", "Next line", .nextLine)
       button("forward.end", "Next step", .nextStep)
       button("checklist", "Did I forget anything?", .recall)
-      MoreMenu(model: model, showImages: model.showImages).equatable()
+      // A UIKit button takes all the height it is offered; the other buttons are 44 high.
+      MoreMenu(model: model).frame(maxWidth: .infinity).frame(height: 44)
     }
     .font(.system(size: 20, weight: .medium))
     .foregroundStyle(.white.opacity(0.85))
@@ -113,33 +114,49 @@ struct ControlBar: View {
   }
 }
 
-/// The ⋯ menu. It holds the model without observing it, so the clock ticking twice a second (and
-/// the mic level while listening) doesn't rebuild it: iOS redraws an open menu each time it is
-/// rebuilt, which shows as a flash. It's rebuilt only when the screenshots setting it shows changes.
-struct MoreMenu: View, Equatable {
+/// The ⋯ menu, as a UIKit button. A SwiftUI `Menu` is handed to UIKit again on every update of the
+/// view around it (the clock ticks twice a second, the mic level many times while listening), and
+/// iOS redraws an open menu each time, so it flashes; holding its contents still doesn't stop that.
+/// This one is built when it opens and nothing touches it while it's open.
+struct MoreMenu: UIViewRepresentable {
   let model: PrompterModel
-  let showImages: Bool
 
-  static func == (a: MoreMenu, b: MoreMenu) -> Bool { a.model === b.model && a.showImages == b.showImages }
+  func makeUIView(context: Context) -> UIButton {
+    let button = UIButton(type: .system)
+    let symbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)
+    button.setImage(UIImage(systemName: "ellipsis.circle", withConfiguration: symbol), for: .normal)
+    button.tintColor = UIColor.white.withAlphaComponent(0.85)
+    button.accessibilityLabel = "More"
+    button.showsMenuAsPrimaryAction = true
+    button.menu = UIMenu(children: [
+      UIDeferredMenuElement.uncached { [weak model] done in
+        MainActor.assumeIsolated { done(model.map(Self.items) ?? []) }
+      },
+    ])
+    return button
+  }
 
-  var body: some View {
-    Menu {
-      Button("Copy next prompt", systemImage: "doc.on.doc") { model.perform(.copyPrompt) }
-      Button("Restart from the top", systemImage: "arrow.counterclockwise") { model.perform(.restart) }
-      Divider()
-      // These two keep the menu open, so you can tap until the size is right (or pinch the script).
-      Button("Larger text", systemImage: "textformat.size.larger") { model.perform(.larger) }
-        .menuActionDismissBehavior(.disabled)
-      Button("Smaller text", systemImage: "textformat.size.smaller") { model.perform(.smaller) }
-        .menuActionDismissBehavior(.disabled)
-      Toggle("Screenshots", systemImage: "photo", isOn: Binding(get: { showImages }, set: { model.showImages = $0 }))
-      Divider()
-      Button("Open a script…", systemImage: "folder") { model.perform(.openScript) }
-      Button("Use the built-in script", systemImage: "doc.text") { model.perform(.useBuiltInScript) }
-    } label: {
-      Image(systemName: "ellipsis.circle").frame(maxWidth: .infinity, minHeight: 44)
+  func updateUIView(_ button: UIButton, context: Context) {}
+
+  @MainActor static func items(_ model: PrompterModel) -> [UIMenuElement] {
+    func item(_ title: String, _ symbol: String, _ command: PrompterModel.Command,
+              keepOpen: Bool = false, on: Bool = false) -> UIAction {
+      UIAction(title: title, image: UIImage(systemName: symbol),
+               attributes: keepOpen ? .keepsMenuPresented : [], state: on ? .on : .off) { _ in
+        MainActor.assumeIsolated { model.perform(command) }
+      }
     }
-    .accessibilityLabel("More")
+    func group(_ items: [UIAction]) -> UIMenu { UIMenu(options: .displayInline, children: items) }
+    return [
+      group([item("Copy next prompt", "doc.on.doc", .copyPrompt),
+             item("Restart from the top", "arrow.counterclockwise", .restart)]),
+      // Larger and Smaller keep the menu open, so you can tap until the size is right (or pinch).
+      group([item("Larger text", "textformat.size.larger", .larger, keepOpen: true),
+             item("Smaller text", "textformat.size.smaller", .smaller, keepOpen: true),
+             item("Screenshots", "photo", .toggleScreens, on: model.showImages)]),
+      group([item("Open a script…", "folder", .openScript),
+             item("Use the built-in script", "doc.text", .useBuiltInScript)]),
+    ]
   }
 }
 #endif
