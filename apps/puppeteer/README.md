@@ -74,6 +74,9 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
   and so do 10 seconds without moving the mouse over it or clicking.
 - **When it's wrong:** ⌃⌥↓ / ⌃⌥↑ move a line, ⌃⌥→ goes to the next step, ⌃⌥← to the start of the
   step. Clicking any line also jumps there, and it carries on following you from there.
+- **Text size:** pinch the script (on the Mac, on the trackpad), or ⌃⌥= / ⌃⌥− from any app; on an
+  iPhone or iPad, ⋯ → Larger/Smaller text also works, and the menu stays open between taps. It
+  ranges from 60% to 220% and is remembered.
 - **⌃⌥C copies the next prompt to paste** (the `code` in the next action), so steps 8, 9 and 15 are
   paste, not type.
 - **The clock:** elapsed time, how far ahead or behind the script's checkpoints you are, when you'll

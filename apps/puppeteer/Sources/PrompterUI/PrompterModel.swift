@@ -35,9 +35,11 @@ final class PrompterModel: ObservableObject {
   @Published private(set) var heardText = ""
   @Published private(set) var clockStart: Date?
   @Published private(set) var now = Date()
+  /// Text size, 1 = normal. Every font and fixed height in the views is multiplied by it.
   @Published var scale: CGFloat = UserDefaults.standard.object(forKey: "scale") as? CGFloat ?? 1.0 {
     didSet { UserDefaults.standard.set(scale, forKey: "scale") }
   }
+  static let scaleRange: ClosedRange<CGFloat> = 0.6...2.2
   @Published var showImages: Bool = UserDefaults.standard.object(forKey: "showImages") as? Bool ?? true {
     didSet { UserDefaults.standard.set(showImages, forKey: "showImages") }
   }
@@ -438,8 +440,8 @@ final class PrompterModel: ObservableObject {
     case .copyPrompt: copyNextPrompt()
     case .restart: restart()
     case .recall: showRecall()
-    case .larger: scale = min(2.2, scale + 0.1)
-    case .smaller: scale = max(0.6, scale - 0.1)
+    case .larger: setScale(scale + 0.1)
+    case .smaller: setScale(scale - 0.1)
     case .toggleScreens: showImages.toggle()
     case .openScript: importing = true
     case .useBuiltInScript: open(Self.defaultScript)
@@ -449,6 +451,13 @@ final class PrompterModel: ObservableObject {
     case .back10: skip(-10)
     case .ahead10: skip(10)
     }
+  }
+
+  /// A pinch: `magnification` is relative to the size the gesture started at, `base`.
+  func pinch(_ magnification: CGFloat, from base: CGFloat) { setScale(base * magnification) }
+
+  private func setScale(_ s: CGFloat) {
+    scale = min(Self.scaleRange.upperBound, max(Self.scaleRange.lowerBound, s))
   }
 
   // MARK: - Moving by hand

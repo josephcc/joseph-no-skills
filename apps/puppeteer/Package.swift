@@ -29,5 +29,10 @@ let package = Package(
     // Replays a recorded word stream through the tracker and prints where it followed.
     .executableTarget(name: "prompter-eval", dependencies: ["PrompterCore"]),
     .testTarget(name: "PrompterCoreTests", dependencies: ["PrompterCore"]),
+    .testTarget(
+      name: "PrompterUITests",
+      dependencies: ["PrompterUI"],
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
   ]
 )

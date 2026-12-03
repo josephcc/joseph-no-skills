@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let hot: [(Int, PrompterModel.Command)] = [
       (kVK_DownArrow, .nextLine), (kVK_UpArrow, .prevLine), (kVK_RightArrow, .nextStep), (kVK_LeftArrow, .prevStep),
       (kVK_ANSI_P, .toggleListening), (kVK_ANSI_C, .copyPrompt), (kVK_ANSI_0, .restart), (kVK_ANSI_F, .recall),
+      (kVK_ANSI_Equal, .larger), (kVK_ANSI_Minus, .smaller),
     ]
     for (key, command) in hot { hotKeys.register(key) { [weak self] in self?.model.perform(command) } }
     // Plain keys while the prompter itself has focus.
@@ -174,8 +175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     submenu("Puppeteer", [quit])
     submenu("File", [action("Open Script…", #selector(openScript), "o"), action("Reload Script", #selector(reloadScript), "r")])
     submenu("View", [
-      item("Larger Text", .larger, "+", .command),
-      item("Smaller Text", .smaller, "-", .command),
+      item("Larger Text", .larger, "="),
+      item("Smaller Text", .smaller, "-"),
       item("Show Screenshots", .toggleScreens, "i", .command),
       action("Visible in Screen Sharing", #selector(toggleSharing)),
     ])

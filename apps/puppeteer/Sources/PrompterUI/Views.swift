@@ -6,6 +6,8 @@ private let amber = Color(red: 1.0, green: 0.66, blue: 0.2)
 
 struct PrompterView: View {
   @ObservedObject var model: PrompterModel
+  /// The text size when the current pinch began.
+  @State private var pinchBase: CGFloat?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -17,6 +19,16 @@ struct PrompterView: View {
           if let card = model.recall { RecallView(model: model, card: card).transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.15), value: model.recall)
+        // Pinch to change the text size: two fingers on iPhone/iPad, the trackpad on the Mac.
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+          MagnifyGesture()
+            .onChanged { g in
+              if pinchBase == nil { pinchBase = model.scale }
+              model.pinch(g.magnification, from: pinchBase ?? model.scale)
+            }
+            .onEnded { _ in pinchBase = nil }
+        )
       }
       #if os(macOS)
       FooterView(model: model)
@@ -478,7 +490,7 @@ struct FooterView: View {
   }
 
   var keys: some View {
-    Text("⌃⌥↓↑ line   ⌃⌥→← step   ⌃⌥P listen   ⌃⌥C copy prompt   ⌃⌥0 restart   ⌃⌥F forgot?   click a line to jump")
+    Text("⌃⌥↓↑ line   ⌃⌥→← step   ⌃⌥P listen   ⌃⌥C copy prompt   ⌃⌥0 restart   ⌃⌥F forgot?   ⌃⌥=− text size   click a line to jump")
       .font(.system(size: 10.5 * model.scale))
       .foregroundStyle(.white.opacity(0.28))
       .lineLimit(1)

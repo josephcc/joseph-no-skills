@@ -91,8 +91,11 @@ struct ControlBar: View {
         Button("Copy next prompt", systemImage: "doc.on.doc") { model.perform(.copyPrompt) }
         Button("Restart from the top", systemImage: "arrow.counterclockwise") { model.perform(.restart) }
         Divider()
+        // These two keep the menu open, so you can tap until the size is right (or pinch the script).
         Button("Larger text", systemImage: "textformat.size.larger") { model.perform(.larger) }
+          .menuActionDismissBehavior(.disabled)
         Button("Smaller text", systemImage: "textformat.size.smaller") { model.perform(.smaller) }
+          .menuActionDismissBehavior(.disabled)
         Toggle("Screenshots", systemImage: "photo", isOn: $model.showImages)
         Divider()
         Button("Open a script…", systemImage: "folder") { model.perform(.openScript) }
