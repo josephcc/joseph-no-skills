@@ -187,7 +187,12 @@ struct ScreenPane: View {
       .padding(10)
     }
     .background(Color.white.opacity(0.03))
-    .help("⌘I hides the screenshots")
+    // Swipe or scroll here to move a line, like ↓ and ↑: up for the next line, down for the previous.
+    .onSwipeLines { n in
+      guard model.recall == nil else { return }
+      model.perform(n > 0 ? .nextLine : .prevLine)
+    }
+    .help("Scroll up or down here to move a line · ⌘I hides the screenshots")
   }
 }
 

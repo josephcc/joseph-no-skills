@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import PrompterCore
 import SwiftUI
 
 // The few things that differ between the Mac and iPhone/iPad. Everything else is shared.
@@ -54,6 +55,76 @@ enum Platform {
     #endif
   }
 }
+
+extension View {
+  /// Swipes up and down over this view become line steps, like ↓ and ↑ (see `SwipeStep`): `step`
+  /// gets +1 for the next line, -1 for the previous one.
+  func onSwipeLines(_ step: @escaping (Int) -> Void) -> some View { modifier(SwipeLines(step: step)) }
+}
+
+#if os(macOS)
+/// On the Mac a swipe arrives as scroll events: two fingers on the trackpad, or a mouse wheel. They
+/// reach the panel even while another app is in front.
+struct SwipeLines: ViewModifier {
+  let step: (Int) -> Void
+  func body(content: Content) -> some View { content.overlay(ScrollCatcher(step: step)) }
+}
+
+struct ScrollCatcher: NSViewRepresentable {
+  let step: (Int) -> Void
+  func makeNSView(context: Context) -> CatcherView { CatcherView() }
+  func updateNSView(_ view: CatcherView, context: Context) { view.step = step }
+
+  /// Takes the scroll events over the view it covers and lets clicks through to what's under it.
+  final class CatcherView: NSView {
+    var step: (Int) -> Void = { _ in }
+    private var swipe = SwipeStep()
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      NSApp.currentEvent?.type == .scrollWheel ? super.hitTest(point) : nil
+    }
+
+    override func scrollWheel(with e: NSEvent) {
+      if !e.momentumPhase.isEmpty { return }  // the glide after the fingers lift
+      let dy = Double(e.scrollingDeltaY)
+      let n: Int
+      if e.phase.isEmpty {
+        n = swipe.notch(dy)  // a mouse wheel
+      } else {
+        if e.phase.contains(.began) { swipe.begin() }
+        n = swipe.move(by: dy)
+      }
+      if n != 0 { step(n) }
+    }
+  }
+}
+#else
+/// On iPhone and iPad, a finger.
+struct SwipeLines: ViewModifier {
+  let step: (Int) -> Void
+  @State private var swipe = SwipeStep(threshold: 30)
+  /// How far the finger had moved at the last update, while it's down.
+  @State private var last: CGFloat?
+
+  func body(content: Content) -> some View {
+    content
+      .contentShape(Rectangle())
+      .gesture(
+        DragGesture(minimumDistance: 10)
+          .onChanged { g in
+            if last == nil {
+              swipe.begin()
+              last = 0
+            }
+            let n = swipe.move(by: Double(g.translation.height - (last ?? 0)))
+            last = g.translation.height
+            if n != 0 { step(n) }
+          }
+          .onEnded { _ in last = nil }
+      )
+  }
+}
+#endif
 
 /// Gets a recording into a form AVFoundation can play. On the Mac, screen recordings (.mkv, .webm)
 /// are converted once with ffmpeg to a WAV in ~/Library/Caches/dev.local.prompter and reused.

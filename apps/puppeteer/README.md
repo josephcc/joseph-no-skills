@@ -74,7 +74,10 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
   and so does a click or tap anywhere off it, or 10 seconds without moving the mouse over it or
   clicking.
 - **When it's wrong:** ⌃⌥↓ / ⌃⌥↑ move a line, ⌃⌥→ goes to the next step, ⌃⌥← to the start of the
-  step. Clicking any line also jumps there, and it carries on following you from there.
+  step. Clicking any line also jumps there, and it carries on following you from there. Swiping up
+  or down on the screenshots moves a line too, like ↓ and ↑: a finger on iPhone and iPad, two
+  fingers on the Mac trackpad or a mouse-wheel notch, even while another app is in front. One
+  swipe is one line, however long it is.
 - **Text size:** pinch the script (on the Mac, on the trackpad), or ⌃⌥= / ⌃⌥− from any app; on an
   iPhone or iPad, ⋯ → Larger/Smaller text also works, and the menu stays open between taps. It
   ranges from 60% to 220% and is remembered.
