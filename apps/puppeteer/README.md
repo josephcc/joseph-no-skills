@@ -83,6 +83,10 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
 - **Text size:** pinch the script (on the Mac, on the trackpad), or ⌃⌥= / ⌃⌥− from any app; on an
   iPhone or iPad, ⋯ → Larger/Smaller text also works, and the menu stays open between taps. It
   ranges from 60% to 220% and is remembered.
+- **Screenshot size:** pinch the screenshots, or on an iPhone or iPad ⋯ → Larger/Smaller
+  screenshots (beside Screenshots on/off). It sets how much of the window the pane may take, from
+  half to 1.75× the normal 42% of the height (or a third of the width, beside the script). On an
+  upright iPhone one screenshot already fills the width, so only smaller shows a change there.
 - **⌃⌥C copies the next prompt to paste** (the `code` in the next action), so steps 8, 9 and 15 are
   paste, not type.
 - **The clock:** elapsed time, how far ahead or behind the script's checkpoints you are, when you'll

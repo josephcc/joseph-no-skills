@@ -140,9 +140,11 @@ struct MoreMenu: UIViewRepresentable {
 
   @MainActor static func items(_ model: PrompterModel) -> [UIMenuElement] {
     func item(_ title: String, _ symbol: String, _ command: PrompterModel.Command,
-              keepOpen: Bool = false, on: Bool = false) -> UIAction {
-      UIAction(title: title, image: UIImage(systemName: symbol),
-               attributes: keepOpen ? .keepsMenuPresented : [], state: on ? .on : .off) { _ in
+              keepOpen: Bool = false, on: Bool = false, enabled: Bool = true) -> UIAction {
+      var attributes: UIMenuElement.Attributes = keepOpen ? .keepsMenuPresented : []
+      if !enabled { attributes.insert(.disabled) }
+      return UIAction(title: title, image: UIImage(systemName: symbol),
+                      attributes: attributes, state: on ? .on : .off) { _ in
         MainActor.assumeIsolated { model.perform(command) }
       }
     }
@@ -152,8 +154,13 @@ struct MoreMenu: UIViewRepresentable {
              item("Restart from the top", "arrow.counterclockwise", .restart)]),
       // Larger and Smaller keep the menu open, so you can tap until the size is right (or pinch).
       group([item("Larger text", "textformat.size.larger", .larger, keepOpen: true),
-             item("Smaller text", "textformat.size.smaller", .smaller, keepOpen: true),
-             item("Screenshots", "photo", .toggleScreens, on: model.showImages)]),
+             item("Smaller text", "textformat.size.smaller", .smaller, keepOpen: true)]),
+      // The screenshots' size beside showing them (or pinch the screenshots).
+      group([item("Screenshots", "photo", .toggleScreens, on: model.showImages),
+             item("Larger screenshots", "arrow.up.left.and.arrow.down.right", .largerScreens,
+                  keepOpen: true, enabled: model.showImages),
+             item("Smaller screenshots", "arrow.down.right.and.arrow.up.left", .smallerScreens,
+                  keepOpen: true, enabled: model.showImages)]),
       group([item("Open a script…", "folder", .openScript),
              item("Use the built-in script", "doc.text", .useBuiltInScript)]),
     ]

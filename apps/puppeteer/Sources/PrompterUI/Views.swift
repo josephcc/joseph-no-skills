@@ -26,16 +26,6 @@ struct PrompterView: View {
           }
         }
         .animation(.easeOut(duration: 0.15), value: model.recall)
-        // Pinch to change the text size: two fingers on iPhone/iPad, the trackpad on the Mac.
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-          MagnifyGesture()
-            .onChanged { g in
-              if pinchBase == nil { pinchBase = model.scale }
-              model.pinch(g.magnification, from: pinchBase ?? model.scale)
-            }
-            .onEnded { _ in pinchBase = nil }
-        )
       }
       #if os(macOS)
       FooterView(model: model)
@@ -49,28 +39,42 @@ struct PrompterView: View {
   }
 
   /// The script, plus a pane for the next screen: along the bottom of a tall window, down the side of
-  /// a wide one. Along the bottom, the pane is only as tall as its screenshots (up to 42% of the
-  /// height) and the script takes the rest, so nothing is left empty under them.
+  /// a wide one. Along the bottom, the pane is only as tall as its screenshots (up to a share of the
+  /// height set by the screenshot size) and the script takes the rest, so nothing is left empty.
   @ViewBuilder
   func content(_ size: CGSize) -> some View {
     let w = size.width, h = size.height
     let chrome: CGFloat = 56 * model.scale  // the pane's label, caption and padding
     if !model.showImages || !model.hasScreens {
-      ScriptView(model: model)
+      script
     } else if h > w * 0.75 {
       VStack(spacing: 0) {
-        ScriptView(model: model)
+        script
         Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
-        ScreenPane(model: model, width: w, maxHeight: h * 0.42)
+        ScreenPane(model: model, width: w, maxHeight: h * PaneLayout.bottomShare(model.screenScale))
       }
     } else {
-      let paneW = min(w * 0.34, (h - chrome) * PaneLayout.aspect + 20)
+      let paneW = min(w * PaneLayout.sideShare(model.screenScale), (h - chrome) * PaneLayout.aspect + 20)
       HStack(spacing: 0) {
-        ScriptView(model: model)
+        script
         Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1)
         ScreenPane(model: model, width: paneW, maxHeight: h).frame(height: h, alignment: .top)
       }
     }
+  }
+
+  /// Pinch the script to change the text size: two fingers on iPhone/iPad, the trackpad on the Mac.
+  /// (Pinching the screenshots changes their size instead.)
+  var script: some View {
+    ScriptView(model: model)
+      .simultaneousGesture(
+        MagnifyGesture()
+          .onChanged { g in
+            if pinchBase == nil { pinchBase = model.scale }
+            model.pinch(g.magnification, from: pinchBase ?? model.scale)
+          }
+          .onEnded { _ in pinchBase = nil }
+      )
   }
 }
 
@@ -150,6 +154,11 @@ struct RecallView: View {
 struct PaneLayout {
   /// Width over height of the demo screenshots.
   static let aspect: CGFloat = 1.62
+
+  /// The most of the window the pane may take, for a screenshot size (`PrompterModel.screenScale`):
+  /// a share of the height along the bottom, of the width down the side.
+  static func bottomShare(_ screenScale: CGFloat) -> CGFloat { 0.42 * screenScale }
+  static func sideShare(_ screenScale: CGFloat) -> CGFloat { 0.34 * screenScale }
   static let padding: CGFloat = 10, spacing: CGFloat = 6, gap: CGFloat = 3
   let label: CGFloat, caption: CGFloat, imageHeight: CGFloat, height: CGFloat
 
@@ -168,6 +177,8 @@ struct ScreenPane: View {
   let width: CGFloat
   /// The most it may take; it is only as tall as its screenshots need.
   let maxHeight: CGFloat
+  /// The screenshot size when the current pinch began.
+  @State private var pinchBase: CGFloat?
 
   var body: some View {
     let s = model.scale
@@ -205,9 +216,18 @@ struct ScreenPane: View {
     .background(Color.white.opacity(0.03))
     // Swipe or scroll here to move a line, like ↓ and ↑: up for the next line, down for the previous.
     .onSwipeLines { n in
-      guard model.recall == nil else { return }
+      guard model.recall == nil, pinchBase == nil else { return }
       model.perform(n > 0 ? .nextLine : .prevLine)
     }
+    // Pinch here to change the screenshots' size.
+    .simultaneousGesture(
+      MagnifyGesture()
+        .onChanged { g in
+          if pinchBase == nil { pinchBase = model.screenScale }
+          model.pinchScreens(g.magnification, from: pinchBase ?? model.screenScale)
+        }
+        .onEnded { _ in pinchBase = nil }
+    )
     .help("Scroll up or down here to move a line · ⌘I hides the screenshots")
   }
 }

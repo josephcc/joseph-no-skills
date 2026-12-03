@@ -40,6 +40,11 @@ final class PrompterModel: ObservableObject {
     didSet { UserDefaults.standard.set(scale, forKey: "scale") }
   }
   static let scaleRange: ClosedRange<CGFloat> = 0.6...2.2
+  /// Screenshot size, 1 = normal: scales the share of the window the screenshot pane may take.
+  @Published var screenScale: CGFloat = UserDefaults.standard.object(forKey: "screenScale") as? CGFloat ?? 1.0 {
+    didSet { UserDefaults.standard.set(screenScale, forKey: "screenScale") }
+  }
+  static let screenScaleRange: ClosedRange<CGFloat> = 0.5...1.75
   @Published var showImages: Bool = UserDefaults.standard.object(forKey: "showImages") as? Bool ?? true {
     didSet { UserDefaults.standard.set(showImages, forKey: "showImages") }
   }
@@ -404,7 +409,7 @@ final class PrompterModel: ObservableObject {
   enum Command {
     case nextLine, prevLine, nextStep, prevStep
     case toggleListening, copyPrompt, restart, recall
-    case larger, smaller, toggleScreens, openScript, useBuiltInScript
+    case larger, smaller, toggleScreens, largerScreens, smallerScreens, openScript, useBuiltInScript
     case togglePause, slower, faster, back10, ahead10
   }
 
@@ -443,6 +448,8 @@ final class PrompterModel: ObservableObject {
     case .larger: setScale(scale + 0.1)
     case .smaller: setScale(scale - 0.1)
     case .toggleScreens: showImages.toggle()
+    case .largerScreens: setScreenScale(screenScale + 0.25)
+    case .smallerScreens: setScreenScale(screenScale - 0.25)
     case .openScript: importing = true
     case .useBuiltInScript: open(Self.defaultScript)
     case .togglePause: togglePause()
@@ -458,6 +465,13 @@ final class PrompterModel: ObservableObject {
 
   private func setScale(_ s: CGFloat) {
     scale = min(Self.scaleRange.upperBound, max(Self.scaleRange.lowerBound, s))
+  }
+
+  /// A pinch on the screenshots, like `pinch` for the text.
+  func pinchScreens(_ magnification: CGFloat, from base: CGFloat) { setScreenScale(base * magnification) }
+
+  private func setScreenScale(_ s: CGFloat) {
+    screenScale = min(Self.screenScaleRange.upperBound, max(Self.screenScaleRange.lowerBound, s))
   }
 
   // MARK: - Moving by hand
