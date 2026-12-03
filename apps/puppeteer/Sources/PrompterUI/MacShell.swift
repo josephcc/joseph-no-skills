@@ -112,7 +112,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+  // No applicationShouldTerminateAfterLastWindowClosed: AppKit doesn't count the panel as a window,
+  // so a tooltip closing looked like the last window going and quit the app. Closing the panel
+  // quits it instead (windowWillClose, below).
 
   func makePanel() {
     let size = NSSize(width: 960, height: 470)
