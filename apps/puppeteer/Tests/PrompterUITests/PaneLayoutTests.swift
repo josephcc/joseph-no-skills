@@ -21,10 +21,18 @@ import Testing
     #expect(p.imageHeight < (378 - 2 * PaneLayout.padding) / PaneLayout.aspect)
   }
 
-  @Test func largerTextLeavesLessForTheScreens() {
+  @Test func theTextSizeLeavesTheScreenshotsAlone() {
+    // Pinching the script makes the label and captions bigger; the pictures keep their size and
+    // the pane grows by the difference.
     let normal = PaneLayout(count: 2, width: 378, maxHeight: 300, scale: 1)
     let large = PaneLayout(count: 2, width: 378, maxHeight: 300, scale: 1.5)
-    #expect(large.imageHeight < normal.imageHeight)
-    #expect(abs(large.height - 300) < 0.01)
+    #expect(abs(large.imageHeight - normal.imageHeight) < 0.01)
+    #expect(large.height > normal.height)
+  }
+
+  @Test func aHardLimitShrinksThePicturesToFit() {
+    // Down the side the pane can't be taller than the window, however big the text.
+    let p = PaneLayout(count: 2, width: 378, maxHeight: 300, scale: 2, hardMax: 300)
+    #expect(p.height <= 300 + 0.01)
   }
 }

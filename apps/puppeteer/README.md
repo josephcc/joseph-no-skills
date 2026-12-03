@@ -87,6 +87,7 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
   screenshots (beside Screenshots on/off). It sets how much of the window the pane may take, from
   half to 1.75× the normal 42% of the height (or a third of the width, beside the script). On an
   upright iPhone one screenshot already fills the width, so only smaller shows a change there.
+  Where you pinch decides what changes: the script's text or the screenshots, never both.
 - **⌃⌥C copies the next prompt to paste** (the `code` in the next action), so steps 8, 9 and 15 are
   paste, not type.
 - **The clock:** elapsed time, how far ahead or behind the script's checkpoints you are, when you'll
@@ -141,6 +142,8 @@ it searches further ahead.
 swift test                                                   # parser, tracker, pace
 .build/release/prompter-eval ../demos/script-v2.md testdata/practice1-v2-apple.jsonl   # score the tracker
 /Applications/Puppeteer.app/Contents/MacOS/Puppeteer --replay AUDIO --out PARTIALS.jsonl --speed 3
+xcodebuild test -project ios/Puppeteer.xcodeproj -scheme PuppeteerTouch \
+  -destination 'platform=iOS Simulator,name=iPad mini (A17 Pro)'   # real pinches (ios/UITests)
 ```
 
 `prompter-eval` takes whisper.cpp word timings (`whisper-cli -ml 1 -sow -oj`) or the JSONL that

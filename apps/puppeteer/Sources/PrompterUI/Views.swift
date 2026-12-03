@@ -8,6 +8,9 @@ struct PrompterView: View {
   @ObservedObject var model: PrompterModel
   /// The text size when the current pinch began.
   @State private var pinchBase: CGFloat?
+  /// The whole window's height. The screenshots' share is of this, not of the space under the
+  /// header, which shrinks as the text grows; so the text size never changes the screenshots.
+  @State private var windowHeight: CGFloat = 0
 
   var body: some View {
     VStack(spacing: 0) {
@@ -33,6 +36,7 @@ struct PrompterView: View {
       ControlBar(model: model)
       #endif
     }
+    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { windowHeight = $0 }
     // On the Mac the header sits in the title bar, beside the window buttons.
     .ignoresSafeArea(.container, edges: Platform.isMac ? .top : [])
     .foregroundStyle(.white)
@@ -51,14 +55,16 @@ struct PrompterView: View {
       VStack(spacing: 0) {
         script
         Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
-        ScreenPane(model: model, width: w, maxHeight: h * PaneLayout.bottomShare(model.screenScale))
+        // The script always keeps at least 15% of the height, whatever the text and screenshot sizes.
+        ScreenPane(model: model, width: w, maxHeight: max(h, windowHeight) * PaneLayout.bottomShare(model.screenScale),
+                   hardMax: h * 0.85)
       }
     } else {
       let paneW = min(w * PaneLayout.sideShare(model.screenScale), (h - chrome) * PaneLayout.aspect + 20)
       HStack(spacing: 0) {
         script
         Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1)
-        ScreenPane(model: model, width: paneW, maxHeight: h).frame(height: h, alignment: .top)
+        ScreenPane(model: model, width: paneW, maxHeight: h, hardMax: h).frame(height: h, alignment: .top)
       }
     }
   }
@@ -150,7 +156,9 @@ struct RecallView: View {
 }
 
 /// How big the screenshots in the pane are: as wide as the pane, unless that would make it taller
-/// than `maxHeight`, in which case as tall as fits. The pane is exactly `height` tall.
+/// than `maxHeight` at normal text size, in which case as tall as fits. The text size changes only
+/// the label and captions, never the pictures (pinching the script shouldn't shrink them), unless
+/// the pane would pass `hardMax`. The pane is exactly `height` tall.
 struct PaneLayout {
   /// Width over height of the demo screenshots.
   static let aspect: CGFloat = 1.62
@@ -162,28 +170,32 @@ struct PaneLayout {
   static let padding: CGFloat = 10, spacing: CGFloat = 6, gap: CGFloat = 3
   let label: CGFloat, caption: CGFloat, imageHeight: CGFloat, height: CGFloat
 
-  init(count: Int, width: CGFloat, maxHeight: CGFloat, scale s: CGFloat) {
+  init(count: Int, width: CGFloat, maxHeight: CGFloat, scale s: CGFloat, hardMax: CGFloat = .infinity) {
     let n = CGFloat(max(1, count))
     label = 20 * s
     caption = 30 * s
-    let fixed = 2 * Self.padding + label + n * (Self.spacing + Self.gap + caption)
-    imageHeight = max(40, min((width - 2 * Self.padding) / Self.aspect, (maxHeight - fixed) / n))
-    height = fixed + n * imageHeight
+    func chrome(_ s: CGFloat) -> CGFloat { 2 * Self.padding + 20 * s + n * (Self.spacing + Self.gap + 30 * s) }
+    imageHeight = max(40, min((width - 2 * Self.padding) / Self.aspect,
+                              (maxHeight - chrome(1)) / n,
+                              (hardMax - chrome(s)) / n))
+    height = chrome(s) + n * imageHeight
   }
 }
 
 struct ScreenPane: View {
   @ObservedObject var model: PrompterModel
   let width: CGFloat
-  /// The most it may take; it is only as tall as its screenshots need.
+  /// The most it may take at normal text size; it is only as tall as its screenshots need.
   let maxHeight: CGFloat
+  /// The most it may take at any text size.
+  let hardMax: CGFloat
   /// The screenshot size when the current pinch began.
   @State private var pinchBase: CGFloat?
 
   var body: some View {
     let s = model.scale
     let screens = model.screens
-    let p = PaneLayout(count: screens.items.count, width: width, maxHeight: maxHeight, scale: s)
+    let p = PaneLayout(count: screens.items.count, width: width, maxHeight: maxHeight, scale: s, hardMax: hardMax)
     let inner = width - 2 * PaneLayout.padding
     VStack(alignment: .leading, spacing: PaneLayout.spacing) {
       Text(screens.label)
@@ -214,6 +226,8 @@ struct ScreenPane: View {
     .padding(PaneLayout.padding)
     .frame(width: width, alignment: .leading)
     .background(Color.white.opacity(0.03))
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("screenshots")  // for the iOS UI tests
     // Swipe or scroll here to move a line, like ↓ and ↑: up for the next line, down for the previous.
     .onSwipeLines { n in
       guard model.recall == nil, pinchBase == nil else { return }
@@ -373,6 +387,7 @@ struct ScriptView: View {
         .coordinateSpace(name: "scriptContent")
       }
       .scrollPosition($position)
+      .accessibilityIdentifier("script")  // for the iOS UI tests
       .onPreferenceChange(CurrentLineFrame.self) { frame in
         lineFrame = frame
         follow()
