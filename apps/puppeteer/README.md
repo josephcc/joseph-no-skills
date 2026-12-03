@@ -22,7 +22,7 @@ The same app, full screen, for an iPhone or iPad propped beside the laptop or un
 
 ```bash
 bash support/make-ios.sh          # build and install on the connected iPhone/iPad (unlock it first)
-bash support/make-ios.sh iPad     # pick the device whose name contains "iPad"
+bash support/make-ios.sh iPhone   # pick a device by its model ("iPhone", "iPad") or name
 ```
 
 A device new to your developer account is registered with it on its first build.
