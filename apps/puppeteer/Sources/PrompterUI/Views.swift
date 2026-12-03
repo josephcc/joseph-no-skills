@@ -16,7 +16,14 @@ struct PrompterView: View {
       GeometryReader { geo in
         ZStack(alignment: .top) {
           content(geo.size)
-          if let card = model.recall { RecallView(model: model, card: card).transition(.opacity) }
+          if let card = model.recall {
+            // A click or tap anywhere off the card closes it, like Continue.
+            Color.black.opacity(0.3)
+              .contentShape(Rectangle())
+              .onTapGesture { model.dismissRecall() }
+              .transition(.opacity)
+            RecallView(model: model, card: card).transition(.opacity)
+          }
         }
         .animation(.easeOut(duration: 0.15), value: model.recall)
         // Pinch to change the text size: two fingers on iPhone/iPad, the trackpad on the Mac.
@@ -96,6 +103,10 @@ struct RecallView: View {
     .padding(16)
     .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.09).opacity(0.97)))
     .overlay(RoundedRectangle(cornerRadius: 12).stroke(amber.opacity(0.8), lineWidth: 1.5))
+    // A click on the card itself, between its buttons, keeps it open rather than reaching the
+    // backdrop that closes it.
+    .contentShape(RoundedRectangle(cornerRadius: 12))
+    .onTapGesture { model.recallActivity() }
     .padding(12)
     .onContinuousHover { _ in model.recallActivity() }
   }

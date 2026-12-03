@@ -71,7 +71,8 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
   forgotten anything", the same with "we", or press ⌃⌥F) and a card lists the five lines you most recently moved past
   without saying, with their steps (wait-line filler, one-word asides and lines you skipped by hand
   are left out). Tick a line off once you've covered it, or to drop it; Continue closes the card,
-  and so do 10 seconds without moving the mouse over it or clicking.
+  and so does a click or tap anywhere off it, or 10 seconds without moving the mouse over it or
+  clicking.
 - **When it's wrong:** ⌃⌥↓ / ⌃⌥↑ move a line, ⌃⌥→ goes to the next step, ⌃⌥← to the start of the
   step. Clicking any line also jumps there, and it carries on following you from there.
 - **Text size:** pinch the script (on the Mac, on the trackpad), or ⌃⌥= / ⌃⌥− from any app; on an
