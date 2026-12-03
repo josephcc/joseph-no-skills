@@ -32,6 +32,11 @@ struct TouchRoot: View {
         focused = true
         // `--line N`, as on the Mac: open on line N (for checking the layout).
         if let n = Platform.argument("--line").flatMap(Int.init) { model.jump(toUnit: n) }
+        // `--test-watch`: what ⋯ → Test the watch does, for trying it from `devicectl`, once the
+        // link to the watch is up.
+        if CommandLine.arguments.contains("--test-watch") {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.testWatch() }
+        }
         startReplay()
       }
       .overlay(alignment: .center) {
@@ -188,6 +193,12 @@ struct MoreMenu: UIViewRepresentable {
                   keepOpen: true, enabled: model.showImages)]),
       group([item("Open a script…", "folder", .openScript),
              item("Use the built-in script", "doc.text", .useBuiltInScript)]),
+      // The watch taps three times when you pass a clock checkpoint behind time, once when ahead.
+      UIMenu(options: .displayInline, children: [
+        UIAction(title: "Test the watch", image: UIImage(systemName: "applewatch.radiowaves.left.and.right")) { _ in
+          MainActor.assumeIsolated { model.testWatch() }
+        },
+      ]),
     ]
   }
 }

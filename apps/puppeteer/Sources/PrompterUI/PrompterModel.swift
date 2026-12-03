@@ -52,6 +52,8 @@ final class PrompterModel: ObservableObject {
   @Published private(set) var flash: String?
 
   private(set) var pace: Pace?
+  /// When the Apple Watch taps (see `PaceNudge` and `WatchLink`).
+  private var nudge = PaceNudge()
   private var feed = HeardFeed()
   /// The "did I forget anything?" checklist, while it's open.
   @Published private(set) var recall: RecallCard?
@@ -100,7 +102,10 @@ final class PrompterModel: ObservableObject {
     }
     mic.onLevel = { [weak self] l in self?.level = l }
     timers.append(Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.now = Date() }
+      MainActor.assumeIsolated {
+        self?.now = Date()
+        self?.checkPace()
+      }
     })
     timers.append(Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.reloadIfChanged() }
@@ -490,6 +495,7 @@ final class PrompterModel: ObservableObject {
   /// Back to the top, with the clock reset (it restarts at once if listening).
   func restart() {
     tracker.reset()
+    nudge.reset()
     clockStart = mic.running ? Date() : nil
   }
 
@@ -615,6 +621,22 @@ final class PrompterModel: ObservableObject {
     let projected = pace.projectedFinish(elapsed: elapsed, position: tracker.position)
     guard pace.level(projected: projected) != .onTime else { return nil }
     return pace.suggestedCut(currentStep: currentStep)
+  }
+
+  /// Taps the watch as each clock checkpoint passes, if behind or ahead, and keeps its readout current.
+  private func checkPace() {
+    WatchLink.shared.setPace(paceInfo?.text)
+    guard let kind = nudge.update(checkpoints: script.checkpoints, step: currentStep, elapsed: elapsed,
+                                  running: listenState == .listening) else { return }
+    WatchLink.shared.nudge(kind)
+  }
+
+  /// ⋯ → Test the watch: three taps in 5 s, then one 7 s later, so there's time to lower the wrist.
+  func testWatch() {
+    if let problem = WatchLink.shared.problem { return say(problem) }
+    say("Watch: 3 taps in 5 s, then 1")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { WatchLink.shared.nudge(.behind) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { WatchLink.shared.nudge(.ahead) }
   }
 
   var statusLine: String {

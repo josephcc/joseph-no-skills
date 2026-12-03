@@ -41,6 +41,27 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
 - **To try it without talking**, play the practice recording on the Mac near the phone and tap
   the mic: it follows the recording through the phone's microphone.
 
+## Apple Watch
+
+The iPhone app brings a watch app that taps your wrist on pace. As you pass each clock checkpoint,
+it taps three times if you're more than 30 s behind its time, once if more than 30 s ahead, and not
+at all if on time (`PaceNudge`). It also shows the pace readout.
+
+- **Only an iPhone can reach its watch.** With the iPad as your prompter, run Puppeteer on the
+  iPhone as well and start both mics together; the iPhone follows you on its own and does the
+  tapping.
+- **Open Puppeteer on the watch before the talk** and leave it in front (don't press the crown): it
+  keeps running with the screen off for up to an hour. Turn on Silent Mode so the taps make no sound.
+- **⋯ → Test the watch** on the iPhone: three taps after 5 s, then one 7 s later.
+- **Installing:** `make-ios.sh iPhone` puts it on the watch too when the Mac can reach the watch
+  (raise it, or put it on its charger, which keeps it on Wi-Fi). Otherwise install it from the
+  iPhone's Watch app (My Watch → Puppeteer); raise `CFBundleVersion` in `ios/project.yml` first so
+  the watch takes it as an update, and if that install never finishes, delete the app from the
+  watch and install again.
+- The watch logs each tap, and whether its screen was on, to `Documents/watch.log`
+  (`xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier
+  dev.local.prompter.touch.watchkitapp --source Documents/watch.log …`).
+
 ## How the code is laid out
 
 - `PrompterCore`: script parsing, the tracker, coverage, pace and the trigger phrases. Foundation
