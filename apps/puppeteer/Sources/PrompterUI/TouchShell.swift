@@ -87,23 +87,7 @@ struct ControlBar: View {
       button("chevron.down", "Next line", .nextLine)
       button("forward.end", "Next step", .nextStep)
       button("checklist", "Did I forget anything?", .recall)
-      Menu {
-        Button("Copy next prompt", systemImage: "doc.on.doc") { model.perform(.copyPrompt) }
-        Button("Restart from the top", systemImage: "arrow.counterclockwise") { model.perform(.restart) }
-        Divider()
-        // These two keep the menu open, so you can tap until the size is right (or pinch the script).
-        Button("Larger text", systemImage: "textformat.size.larger") { model.perform(.larger) }
-          .menuActionDismissBehavior(.disabled)
-        Button("Smaller text", systemImage: "textformat.size.smaller") { model.perform(.smaller) }
-          .menuActionDismissBehavior(.disabled)
-        Toggle("Screenshots", systemImage: "photo", isOn: $model.showImages)
-        Divider()
-        Button("Open a script…", systemImage: "folder") { model.perform(.openScript) }
-        Button("Use the built-in script", systemImage: "doc.text") { model.perform(.useBuiltInScript) }
-      } label: {
-        Image(systemName: "ellipsis.circle").frame(maxWidth: .infinity, minHeight: 44)
-      }
-      .accessibilityLabel("More")
+      MoreMenu(model: model, showImages: model.showImages).equatable()
     }
     .font(.system(size: 20, weight: .medium))
     .foregroundStyle(.white.opacity(0.85))
@@ -126,6 +110,36 @@ struct ControlBar: View {
         .frame(maxWidth: .infinity, minHeight: 44)
     }
     .accessibilityLabel("Listen")
+  }
+}
+
+/// The ⋯ menu. It holds the model without observing it, so the clock ticking twice a second (and
+/// the mic level while listening) doesn't rebuild it: iOS redraws an open menu each time it is
+/// rebuilt, which shows as a flash. It's rebuilt only when the screenshots setting it shows changes.
+struct MoreMenu: View, Equatable {
+  let model: PrompterModel
+  let showImages: Bool
+
+  static func == (a: MoreMenu, b: MoreMenu) -> Bool { a.model === b.model && a.showImages == b.showImages }
+
+  var body: some View {
+    Menu {
+      Button("Copy next prompt", systemImage: "doc.on.doc") { model.perform(.copyPrompt) }
+      Button("Restart from the top", systemImage: "arrow.counterclockwise") { model.perform(.restart) }
+      Divider()
+      // These two keep the menu open, so you can tap until the size is right (or pinch the script).
+      Button("Larger text", systemImage: "textformat.size.larger") { model.perform(.larger) }
+        .menuActionDismissBehavior(.disabled)
+      Button("Smaller text", systemImage: "textformat.size.smaller") { model.perform(.smaller) }
+        .menuActionDismissBehavior(.disabled)
+      Toggle("Screenshots", systemImage: "photo", isOn: Binding(get: { showImages }, set: { model.showImages = $0 }))
+      Divider()
+      Button("Open a script…", systemImage: "folder") { model.perform(.openScript) }
+      Button("Use the built-in script", systemImage: "doc.text") { model.perform(.useBuiltInScript) }
+    } label: {
+      Image(systemName: "ellipsis.circle").frame(maxWidth: .infinity, minHeight: 44)
+    }
+    .accessibilityLabel("More")
   }
 }
 #endif
