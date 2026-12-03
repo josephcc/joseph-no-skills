@@ -1,6 +1,6 @@
 # The iPhone/iPad app. Generate the Xcode project with:  xcodegen generate --spec ios/project.yml
 # Everything but the entry point (Sources/App.swift) is the shared PrompterUI package one level up.
-name: Prompter
+name: Puppeteer
 options:
   bundleIdPrefix: dev.local
   deploymentTarget:
@@ -9,11 +9,12 @@ packages:
   teleprompter:
     path: ..
 targets:
-  PrompterTouch:
+  PuppeteerTouch:
     type: application
     platform: iOS
     sources:
       - path: Sources
+      - path: Assets.xcassets
       # The demo script and its screenshots, bundled at build time; rebuild after editing them.
       - path: ../../demos/script-v2.md
         buildPhase: resources
@@ -26,7 +27,7 @@ targets:
     info:
       path: Generated/Info.plist
       properties:
-        CFBundleDisplayName: Prompter
+        CFBundleDisplayName: Puppeteer
         CFBundleShortVersionString: "0.1"
         CFBundleVersion: "1"
         UILaunchScreen: {}
@@ -41,17 +42,17 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSMicrophoneUsageDescription: Prompter listens to you to follow your place in the script. Audio is recognised on this device and not saved.
-        NSSpeechRecognitionUsageDescription: Prompter turns what you say into words, on this device, to follow your place in the script.
+        NSMicrophoneUsageDescription: Puppeteer listens to you to follow your place in the script. Audio is recognised on this device and not saved.
+        NSSpeechRecognitionUsageDescription: Puppeteer turns what you say into words, on this device, to follow your place in the script.
         # Scripts can be dropped into the app from Finder (the device's Files tab) or opened from Files.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
     settings:
       base:
-        PRODUCT_NAME: Prompter
+        PRODUCT_NAME: Puppeteer
         PRODUCT_BUNDLE_IDENTIFIER: dev.local.prompter.touch
         DEVELOPMENT_TEAM: QNY3ND2L59
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

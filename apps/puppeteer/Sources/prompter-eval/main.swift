@@ -3,7 +3,7 @@
 //   prompter-eval SCRIPT.md STREAM [--quiet]
 //
 // STREAM is either whisper.cpp JSON with word timings (whisper-cli -ml 1 -sow -oj), or the JSONL of
-// partial results that `Prompter --replay` writes from Apple's recogniser.
+// partial results that `Puppeteer --replay` writes from Apple's recogniser.
 import Foundation
 import PrompterCore
 

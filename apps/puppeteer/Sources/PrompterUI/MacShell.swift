@@ -121,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     panel = PrompterPanel(contentRect: frame,
                           styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView, .nonactivatingPanel],
                           backing: .buffered, defer: false)
-    panel.title = "Prompter"
+    panel.title = "Puppeteer"
     panel.titlebarAppearsTransparent = true
     panel.titleVisibility = .hidden
     panel.isMovableByWindowBackground = true
@@ -170,8 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       i.target = self
       return i
     }
-    let quit = NSMenuItem(title: "Quit Prompter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-    submenu("Prompter", [quit])
+    let quit = NSMenuItem(title: "Quit Puppeteer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    submenu("Puppeteer", [quit])
     submenu("File", [action("Open Script…", #selector(openScript), "o"), action("Reload Script", #selector(reloadScript), "r")])
     submenu("View", [
       item("Larger Text", .larger, "+", .command),

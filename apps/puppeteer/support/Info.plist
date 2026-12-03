@@ -5,11 +5,13 @@
   <key>CFBundleIdentifier</key>
   <string>dev.local.prompter</string>
   <key>CFBundleName</key>
-  <string>Prompter</string>
+  <string>Puppeteer</string>
   <key>CFBundleDisplayName</key>
-  <string>Prompter</string>
+  <string>Puppeteer</string>
   <key>CFBundleExecutable</key>
-  <string>Prompter</string>
+  <string>Puppeteer</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -21,8 +23,8 @@
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Prompter listens to you to follow your place in the script. Audio is recognised on this Mac and not saved.</string>
+  <string>Puppeteer listens to you to follow your place in the script. Audio is recognised on this Mac and not saved.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Prompter turns what you say into words, on this Mac, to follow your place in the script.</string>
+  <string>Puppeteer turns what you say into words, on this Mac, to follow your place in the script.</string>
 </dict>
 </plist>

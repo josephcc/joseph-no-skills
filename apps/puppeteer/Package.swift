@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-  name: "Prompter",
+  name: "Puppeteer",
   platforms: [.macOS(.v15), .iOS(.v18)],
   products: [
     .library(name: "PrompterUI", targets: ["PrompterUI"]),
-    .executable(name: "Prompter", targets: ["Prompter"]),
+    .executable(name: "Puppeteer", targets: ["Puppeteer"]),
     .executable(name: "prompter-eval", targets: ["prompter-eval"]),
   ],
   targets: [
@@ -22,7 +22,7 @@ let package = Package(
     ),
     // The Mac app's entry point (the iPhone/iPad one is ios/Sources/App.swift).
     .executableTarget(
-      name: "Prompter",
+      name: "Puppeteer",
       dependencies: ["PrompterUI"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),

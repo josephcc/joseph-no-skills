@@ -1,13 +1,20 @@
-# Prompter
+# Puppeteer
 
-A floating teleprompter for the symposium demo. It listens to you, works out where you are in
-`../demos/script-v2.md`, and shows the line you're on, what to do next and what to say next. Speech
-is recognised on this Mac (Apple's on-device recogniser); no audio leaves it or is saved.
+Puppeteer is a floating teleprompter for the symposium demo. It listens to you, works out where
+you are in `../demos/script-v2.md`, and shows the line you're on, what to do next and what to say
+next. Speech is recognised on this Mac (Apple's on-device recogniser); no audio leaves it or is saved.
 
 ```bash
-bash support/make-app.sh          # builds build/Prompter.app
-open build/Prompter.app           # or: open build/Prompter.app --args --script other.md
+bash support/make-app.sh          # builds it and installs /Applications/Puppeteer.app
+open /Applications/Puppeteer.app  # or: open /Applications/Puppeteer.app --args --script other.md
 ```
+
+The bundle ids are still `dev.local.prompter` (Mac) and `dev.local.prompter.touch` (iPhone/iPad)
+from before the rename, so the permissions you granted carry over. The code keeps the `Prompter`
+module names (`PrompterCore`, `PrompterUI`); only the app is called Puppeteer.
+
+The icon is `support/icon/icon.svg`. After editing it, `bash support/icon/make-icon.sh` renders the
+Mac `.icns` and the iOS `AppIcon.png`; both are committed, so builds don't need that step.
 
 ## iPhone and iPad
 
@@ -15,9 +22,12 @@ The same app, full screen, for an iPhone or iPad propped beside the laptop or un
 
 ```bash
 bash support/make-ios.sh          # build and install on the connected iPhone/iPad (unlock it first)
+bash support/make-ios.sh iPad     # pick the device whose name contains "iPad"
 ```
 
-Or open it in Xcode: `xcodegen generate --spec ios/project.yml`, open `ios/Prompter.xcodeproj`,
+A device new to your developer account is registered with it on its first build.
+
+Or open it in Xcode: `xcodegen generate --spec ios/project.yml`, open `ios/Puppeteer.xcodeproj`,
 pick your device and Run. It is signed for your team; the bundle id is `dev.local.prompter.touch`.
 
 - **The script is built in**, with its screenshots, so rerun `make-ios.sh` after editing
@@ -40,12 +50,12 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
   differences (images, clipboard, the default script, audio conversion). `MacShell.swift` (the
   floating panel, hotkeys, menu, command line) and `TouchShell.swift` (full screen, control bar,
   Files) are the only platform-specific UI.
-- `Sources/Prompter/main.swift` and `ios/Sources/App.swift`: one-line entry points.
+- `Sources/Puppeteer/main.swift` and `ios/Sources/App.swift`: one-line entry points.
 
 ## Using it
 
 - **⌃⌥P starts listening.** The clock starts the first time you do. These shortcuts work from any app,
-  so you never have to click into the prompter during the demo.
+  so you never have to click into Puppeteer during the demo.
 - **What you see:** every line is the same size, so nothing reflows. The line you're on has a teal
   bar, and the words you've said in it turn teal. The script rolls up smoothly as you speak: the
   reading line, about a third of the way down, moves through the current line as you say it, so the
@@ -80,7 +90,7 @@ pick your device and Run. It is signed for your team; the bundle id is `dev.loca
 Run the app's binary from the repo root with `--play`:
 
 ```bash
-P=plan/presentations/teleprompter/build/Prompter.app/Contents/MacOS/Prompter
+P=/Applications/Puppeteer.app/Contents/MacOS/Puppeteer
 $P --play plan/presentations/demos/practice1-v2/practice1-v2.mkv              # practice 1, normal speed
 $P --play plan/presentations/demos/practice1-v2/practice1-v2.mkv --speed 1.5 --from 6:30
 ```
@@ -117,10 +127,10 @@ it searches further ahead.
 ```bash
 swift test                                                   # parser, tracker, pace
 .build/release/prompter-eval ../demos/script-v2.md testdata/practice1-v2-apple.jsonl   # score the tracker
-build/Prompter.app/Contents/MacOS/Prompter --replay AUDIO --out PARTIALS.jsonl --speed 3
+/Applications/Puppeteer.app/Contents/MacOS/Puppeteer --replay AUDIO --out PARTIALS.jsonl --speed 3
 ```
 
 `prompter-eval` takes whisper.cpp word timings (`whisper-cli -ml 1 -sow -oj`) or the JSONL that
 `--replay` writes from Apple's recogniser, and prints each move with the words that caused it. Run
-`--replay` with `open -W -n build/Prompter.app --args …` so macOS attributes the speech permission to
+`--replay` with `open -W -n /Applications/Puppeteer.app --args …` so macOS attributes the speech permission to
 the app.
