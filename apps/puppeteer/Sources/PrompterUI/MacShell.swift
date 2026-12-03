@@ -45,14 +45,23 @@ final class PrompterPanel: NSPanel {
 public enum MacApp {
   ///   Prompter [--script PATH] [--line N]
   ///   Prompter --play AUDIO [--heard STREAM] [--speed 1.5] [--from 6:30]
-  ///   Prompter --replay AUDIO --out PARTIALS.jsonl [--speed 3]
+  ///   Prompter --replay AUDIO --out PARTIALS.jsonl [--speed 3] [--engine apple|analyzer]
   @MainActor public static func run() {
     let arg = Platform.argument
     if let audio = arg("--replay") {
-      guard let out = arg("--out") else { Replayer.fail("--replay needs --out PARTIALS.jsonl") }
+      func fail(_ msg: String) -> Never {
+        FileHandle.standardError.write("replay: \(msg)\n".data(using: .utf8)!)
+        exit(3)
+      }
+      guard let out = arg("--out") else { fail("--replay needs --out PARTIALS.jsonl") }
+      guard let engine = SpeechEngine(rawValue: arg("--engine") ?? "apple") else { fail("--engine is apple or analyzer") }
       let r = Replayer(audio: URL(fileURLWithPath: audio), out: URL(fileURLWithPath: out),
-                       speed: arg("--speed").flatMap(Double.init) ?? 3)
-      r.run()
+                       speed: arg("--speed").flatMap(Double.init) ?? 3, engine: engine)
+      r.run { error in
+        if let error { fail(error) }
+        FileHandle.standardError.write("replay: wrote \(out)\n".data(using: .utf8)!)
+        exit(0)
+      }
       withExtendedLifetime(r) { RunLoop.main.run() }
       return
     }
@@ -225,75 +234,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 }
 
-/// `Prompter --replay AUDIO --out PARTIALS.jsonl [--speed N]`: runs a recording through the same
-/// recognition session the live prompter uses, N times faster than real time, and writes every
-/// partial result with the audio time it was available at. `prompter-eval` reads the file.
-final class Replayer {
-  let session = RecognitionSession()
-  let audio: URL
-  let out: URL
-  let speed: Double
-  private var pushed = 0.0
-  private var handle: FileHandle?
-  private var finished = false
-
-  init(audio: URL, out: URL, speed: Double) {
-    self.audio = audio
-    self.out = out
-    self.speed = speed
-  }
-
-  func run() {
-    SFSpeechRecognizer.requestAuthorization { status in
-      DispatchQueue.main.async {
-        guard status == .authorized else { Self.fail("speech recognition not authorised (\(status.rawValue))") }
-        self.start()
-      }
-    }
-  }
-
-  static func fail(_ msg: String) -> Never {
-    FileHandle.standardError.write("replay: \(msg)\n".data(using: .utf8)!)
-    exit(3)
-  }
-
-  private func start() {
-    FileManager.default.createFile(atPath: out.path, contents: nil)
-    handle = try? FileHandle(forWritingTo: out)
-    session.onResult = { [weak self] text, isFinal, task in
-      guard let self else { return }
-      let line: [String: Any] = ["t": (self.pushed * 100).rounded() / 100, "text": text, "final": isFinal, "task": task]
-      if let d = try? JSONSerialization.data(withJSONObject: line) { self.handle?.write(d + Data("\n".utf8)) }
-      if self.finished && isFinal { self.done() }
-    }
-    session.onFatal = { msg in Self.fail(msg) }
-    session.begin()
-    let file: AVAudioFile
-    do { file = try AVAudioFile(forReading: try AudioPrep.playable(audio)) } catch { Self.fail("can't read \(audio.path): \(error)") }
-    let speed = self.speed
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let chunk = AVAudioFrameCount(file.processingFormat.sampleRate / 10)
-      while true {
-        guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk) else { break }
-        do { try file.read(into: buf, frameCount: chunk) } catch { break }
-        if buf.frameLength == 0 { break }
-        self?.session.append(buf)
-        let t = Double(file.framePosition) / file.processingFormat.sampleRate
-        DispatchQueue.main.async { self?.pushed = t }
-        Thread.sleep(forTimeInterval: 0.1 / speed)
-      }
-      DispatchQueue.main.async {
-        self?.finished = true
-        self?.session.end()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { self?.done() }
-      }
-    }
-  }
-
-  private func done() {
-    try? handle?.close()
-    FileHandle.standardError.write("replay: wrote \(out.path)\n".data(using: .utf8)!)
-    exit(0)
-  }
-}
 #endif

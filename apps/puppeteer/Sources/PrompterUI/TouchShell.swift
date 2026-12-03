@@ -17,6 +17,9 @@ public struct PrompterScene: Scene {
 struct TouchRoot: View {
   @StateObject private var model = PrompterModel(scriptURL: nil)
   @FocusState private var focused: Bool
+  /// `--replay`, for measuring a recogniser on this device (see `Replayer`).
+  @State private var replayer: Replayer?
+  @State private var replayStatus: String?
 
   var body: some View {
     PrompterView(model: model)
@@ -29,6 +32,15 @@ struct TouchRoot: View {
         focused = true
         // `--line N`, as on the Mac: open on line N (for checking the layout).
         if let n = Platform.argument("--line").flatMap(Int.init) { model.jump(toUnit: n) }
+        startReplay()
+      }
+      .overlay(alignment: .center) {
+        if let replayStatus {
+          Text(replayStatus)
+            .font(.system(size: 17, weight: .semibold))
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.85)))
+        }
       }
       .focusable()
       .focused($focused)
@@ -43,6 +55,19 @@ struct TouchRoot: View {
         guard case .success(let url) = result else { return }
         model.open(ScriptFiles.keepCopy(of: url))
       }
+  }
+
+  /// `--replay CLIP --out PARTIALS.jsonl [--speed N] [--engine apple|analyzer]`, paths in Documents
+  /// (copy the clip in and the results out with `xcrun devicectl device copy`).
+  func startReplay() {
+    guard replayer == nil, let clip = Platform.argument("--replay"), let out = Platform.argument("--out") else { return }
+    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    let engine = SpeechEngine(rawValue: Platform.argument("--engine") ?? "apple") ?? .apple
+    let r = Replayer(audio: docs.appendingPathComponent(clip), out: docs.appendingPathComponent(out),
+                     speed: Platform.argument("--speed").flatMap(Double.init) ?? 1, engine: engine)
+    replayer = r
+    replayStatus = "Measuring the \(engine.rawValue) recogniser on \(clip)…\nLeave the app open."
+    r.run { error in replayStatus = error.map { "Replay failed: \($0)" } ?? "Done: wrote \(out)" }
   }
 
   static func key(_ k: KeyEquivalent) -> PrompterKey? {

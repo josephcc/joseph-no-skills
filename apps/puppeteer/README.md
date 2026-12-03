@@ -150,3 +150,23 @@ xcodebuild test -project ios/Puppeteer.xcodeproj -scheme PuppeteerTouch \
 `--replay` writes from Apple's recogniser, and prints each move with the words that caused it. Run
 `--replay` with `open -W -n /Applications/Puppeteer.app --args …` so macOS attributes the speech permission to
 the app.
+
+### Comparing recognisers
+
+`--engine analyzer` replays through Apple's newer recogniser (SpeechAnalyzer with
+SpeechTranscriber; iOS/macOS 26 on newer hardware) instead of the original one (`--engine apple`,
+the default, which the live app uses). Replay at `--speed 1`; faster replays inflate the delay. On
+an iPhone or iPad the replay runs from launch arguments, with paths in the app's Documents folder:
+
+```bash
+D=<device udid>; B=dev.local.prompter.touch
+xcrun devicectl device copy to --device $D --domain-type appDataContainer --domain-identifier $B --source clip.wav --destination Documents/clip.wav
+xcrun devicectl device process launch --device $D --terminate-existing $B --replay clip.wav --out analyzer.jsonl --engine analyzer --speed 1
+# when Documents/analyzer.jsonl.done appears, copy the results back:
+xcrun devicectl device copy from --device $D --domain-type appDataContainer --domain-identifier $B --source Documents/analyzer.jsonl --destination .
+python3 support/compare-recognisers.py 88 apple.jsonl analyzer.jsonl
+```
+
+On the iPhone Air (iOS 27.2, 2 Dec 2026), on 90 s of practice 1: the original recogniser got 194 of
+212 words with a median delay of 0.72 s; the new one 202 of 212 at 0.82 s. More accurate, not
+faster, so the live app keeps the original.

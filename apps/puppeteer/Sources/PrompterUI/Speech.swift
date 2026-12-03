@@ -2,9 +2,42 @@ import AVFoundation
 import Foundation
 import Speech
 
+/// What a recogniser offers the rest of the app: audio in, the transcript so far out, on the main
+/// queue. `RecognitionSession` is Apple's original recogniser; `AnalyzerSession` the iOS/macOS 26 one.
+protocol SpeechSession: AnyObject {
+  var onResult: ((_ text: String, _ isFinal: Bool, _ task: Int) -> Void)? { get set }
+  var onTaskEnded: ((_ task: Int) -> Void)? { get set }
+  var onFatal: ((_ message: String) -> Void)? { get set }
+  /// Starts; `ready` is called once audio can be appended (the new recogniser may first download
+  /// its model).
+  func begin(ready: @escaping () -> Void)
+  /// Called from the audio thread.
+  func append(_ buffer: AVAudioPCMBuffer)
+  /// Stops after the audio already given is recognised.
+  func end()
+}
+
+/// Which recogniser to use.
+enum SpeechEngine: String {
+  /// SFSpeechRecognizer, on device: every Mac, iPhone and iPad we support.
+  case apple
+  /// SpeechAnalyzer with SpeechTranscriber: iOS/macOS 26 on newer hardware only.
+  case analyzer
+
+  /// Nil when this device can't run it.
+  func makeSession() -> SpeechSession? {
+    switch self {
+    case .apple: return RecognitionSession()
+    case .analyzer:
+      if #available(macOS 26.0, iOS 26.0, *), SpeechTranscriber.isAvailable { return AnalyzerSession() }
+      return nil
+    }
+  }
+}
+
 /// One stream of speech recognition, restarted whenever a task ends, so it can run for a whole talk.
-/// Results arrive on the main queue. Recognition runs on this Mac only (`requiresOnDeviceRecognition`).
-final class RecognitionSession {
+/// Results arrive on the main queue. Recognition runs on this device only (`requiresOnDeviceRecognition`).
+final class RecognitionSession: SpeechSession {
   var onResult: ((_ text: String, _ isFinal: Bool, _ task: Int) -> Void)?
   var onTaskEnded: ((_ task: Int) -> Void)?
   var onFatal: ((_ message: String) -> Void)?
@@ -25,6 +58,11 @@ final class RecognitionSession {
     active = true
     failures = 0
     newTask()
+  }
+
+  func begin(ready: @escaping () -> Void) {
+    begin()
+    ready()
   }
 
   /// Stops after the audio already given is recognised.
