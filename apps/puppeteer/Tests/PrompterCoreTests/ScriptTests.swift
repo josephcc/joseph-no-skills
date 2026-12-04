@@ -81,11 +81,12 @@ import Testing
     let url = URL(fileURLWithPath: "/Users/josephc/git/s2/science-kg/plan/presentations/demos/script-v2.md")
     guard let md = try? String(contentsOf: url, encoding: .utf8) else { return }
     let real = Script.parse(md, baseDir: url.deletingLastPathComponent())
-    #expect(real.steps.count == 18)
-    #expect(real.steps.map(\.number) == Array(1...18))
+    // 17 steps since Local Agent (the old step 17) was cut on 3 Dec and the close renumbered.
+    #expect(real.steps.count == 17)
+    #expect(real.steps.map(\.number) == Array(1...17))
     #expect(real.units.count > 80)
-    #expect(real.checkpoints.count == 8)
-    #expect(real.checkpoints.last?.step == 17)
+    #expect(real.checkpoints.count == 9)
+    #expect(real.checkpoints.last?.step == 16)   // "Close" resolves to the last step's index
     #expect(real.lateCuts.count == 5)
     #expect(real.items.filter { $0.kind == .action }.count > 25)
   }
