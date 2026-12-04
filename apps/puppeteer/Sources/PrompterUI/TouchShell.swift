@@ -17,6 +17,7 @@ public struct PrompterScene: Scene {
 struct TouchRoot: View {
   @StateObject private var model = PrompterModel(scriptURL: nil)
   @FocusState private var focused: Bool
+  @Environment(\.scenePhase) private var scenePhase
   /// `--replay`, for measuring a recogniser on this device (see `Replayer`).
   @State private var replayer: Replayer?
   @State private var replayStatus: String?
@@ -26,7 +27,13 @@ struct TouchRoot: View {
       .background(Color(white: 0.06).ignoresSafeArea())
       .preferredColorScheme(.dark)
       .persistentSystemOverlays(.hidden)
-      // The screen stays on through the talk.
+      // The screen stays on through the talk. iOS clears the idle-timer flag every time the app
+      // stops being frontmost — a notification pulled down, Control Center, a lock and unlock — so
+      // setting it once on appear wears off after the first interruption. Re-arm it on every return
+      // to the front, and never set it back: nothing here runs in the background to protect.
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { UIApplication.shared.isIdleTimerDisabled = true }
+      }
       .onAppear {
         UIApplication.shared.isIdleTimerDisabled = true
         focused = true
