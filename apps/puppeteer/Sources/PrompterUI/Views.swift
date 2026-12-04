@@ -359,6 +359,16 @@ struct CurrentLineFrame: PreferenceKey {
   }
 }
 
+/// Where the next line to say sits — what the roll has to keep in view when a long action block
+/// comes between it and the line being said.
+struct NextLineFrame: PreferenceKey {
+  static let defaultValue = CGRect.zero
+  static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+    let next = nextValue()
+    if next != .zero { value = next }
+  }
+}
+
 /// The script, rolling up smoothly as you speak: the reading line (a third of the way down) moves
 /// through the current line in proportion to how much of it you've said, so by the time you finish
 /// a line the next one is already there. No row changes size with its state, so nothing reflows.
@@ -366,6 +376,7 @@ struct ScriptView: View {
   @ObservedObject var model: PrompterModel
   @State private var position = ScrollPosition(edge: .top)
   @State private var lineFrame = CGRect.zero
+  @State private var nextFrame = CGRect.zero
   @State private var height: CGFloat = 0
   @State private var placed = false
 
@@ -392,6 +403,10 @@ struct ScriptView: View {
         lineFrame = frame
         follow()
       }
+      .onPreferenceChange(NextLineFrame.self) { frame in
+        nextFrame = frame
+        follow()
+      }
       .onChange(of: model.tracker.position) { follow() }
       .onAppear { height = geo.size.height; follow() }
       .onChange(of: geo.size.height) { height = geo.size.height; follow() }
@@ -400,7 +415,12 @@ struct ScriptView: View {
 
   private func follow() {
     guard lineFrame.height > 0, height > 0 else { return }
-    let y = max(0, lineFrame.minY + model.focusProgress * lineFrame.height - height * Self.readingLine)
+    let y = scriptScrollTop(currentTop: lineFrame.minY,
+                            currentHeight: lineFrame.height,
+                            progress: model.focusProgress,
+                            nextBottom: nextFrame.height > 0 ? nextFrame.maxY : nil,
+                            viewport: height,
+                            readingLine: Self.readingLine)
     if placed {
       // Critically damped, so a new target mid-roll bends the motion instead of restarting it.
       withAnimation(.spring(response: 0.9, dampingFraction: 1)) { position.scrollTo(y: y) }
@@ -466,7 +486,9 @@ struct LineRow: View {
         .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { g in
           let frame = g.frame(in: .named("scriptContent"))
-          Color.clear.preference(key: CurrentLineFrame.self, value: state == .current ? frame : .zero)
+          Color.clear
+            .preference(key: CurrentLineFrame.self, value: state == .current ? frame : .zero)
+            .preference(key: NextLineFrame.self, value: state == .next ? frame : .zero)
         })
     }
     .padding(.top, item.paragraphStart ? 12 * s : 3 * s)
@@ -504,11 +526,13 @@ struct ActionRow: View {
     // Sizes never depend on the state, only colours do, so nothing around it reflows as you move.
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text(state == .now ? "DO" : "▸")
-        .font(.system(size: 13 * s, weight: .heavy))
+        .font(.system(size: 12 * s, weight: .heavy))
         .foregroundStyle(state == .done ? .white.opacity(0.3) : amber)
-        .frame(width: 24 * s, alignment: .leading)
+        .frame(width: 20 * s, alignment: .leading)
+      // Smaller than the lines to say (26): these are glanced at, not read, and a long one used
+      // to fill the screen under the line being said.
       Text(markdown(item.text))
-        .font(.system(size: 19 * s, weight: .medium))
+        .font(.system(size: 15 * s, weight: .medium))
         .foregroundStyle(state == .done ? .white.opacity(0.32) : state == .later ? .white.opacity(0.75) : .white)
         .fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
@@ -522,7 +546,7 @@ struct ActionRow: View {
         .help("Copy the prompt (⌃⌥C copies the next one from anywhere)")
       }
     }
-    .padding(.vertical, 7 * s)
+    .padding(.vertical, 5 * s)
     .padding(.horizontal, 10)
     .background(RoundedRectangle(cornerRadius: 8).fill(amber.opacity(fill)))
     .overlay(RoundedRectangle(cornerRadius: 8).stroke(amber.opacity(state == .now ? 0.9 : 0), lineWidth: 1.5))
