@@ -33,7 +33,8 @@ final class PrompterModel: ObservableObject {
   @Published private(set) var listenState: ListenState = .off
   @Published private(set) var level: Float = 0
   @Published private(set) var heardText = ""
-  @Published private(set) var clockStart: Date?
+  /// Counts only while the mic is listening; stopping the mic freezes it. See `RunClock`.
+  @Published private(set) var clock = RunClock()
   @Published private(set) var now = Date()
   /// Text size, 1 = normal. Every font and fixed height in the views is multiplied by it.
   @Published var scale: CGFloat = UserDefaults.standard.object(forKey: "scale") as? CGFloat ?? 1.0 {
@@ -194,7 +195,7 @@ final class PrompterModel: ObservableObject {
       do {
         try self.mic.start()
         self.listenState = .listening
-        if self.clockStart == nil { self.clockStart = Date() }
+        self.clock.start(now: Date())
       } catch {
         self.listenState = .unavailable("Microphone: \(error.localizedDescription)")
       }
@@ -205,6 +206,7 @@ final class PrompterModel: ObservableObject {
     mic.stop()
     feed.taskEnded()
     listenState = .off
+    clock.pause(now: Date())
   }
 
   private func heard(_ text: String, isFinal: Bool, task: Int) {
@@ -306,7 +308,7 @@ final class PrompterModel: ObservableObject {
     recording = events
     recordingNext = 0
     playback = PlaybackState(name: name, rate: Self.clampRate(rate), playing: true, duration: duration)
-    clockStart = Date()
+    clock.reset(now: Date(), running: true)
     listenState = .listening
     if let audio {
       let item = AVPlayerItem(url: audio)
@@ -496,7 +498,7 @@ final class PrompterModel: ObservableObject {
   func restart() {
     tracker.reset()
     nudge.reset()
-    clockStart = mic.running ? Date() : nil
+    clock.reset(now: Date(), running: mic.running)
   }
 
   /// Copies the prompt (the first `code` span) of the action to do now or next.
@@ -581,7 +583,7 @@ final class PrompterModel: ObservableObject {
 
   var elapsed: TimeInterval {
     if playback != nil { return playTime }
-    return clockStart.map { now.timeIntervalSince($0) } ?? 0
+    return clock.elapsed(now: now)
   }
 
   static func clock(_ t: Double) -> String {
@@ -600,7 +602,7 @@ final class PrompterModel: ObservableObject {
     guard let pace else { return nil }
     let cp = pace.nextCheckpoint(currentStep: currentStep)
     let next = cp.map { " · \(Self.short($0.label)) by \(Self.clock($0.expected))" } ?? ""
-    guard clockStart != nil else { return ("plan \(Self.clock(pace.expectedClose))" + next, .white.opacity(0.5)) }
+    guard clock.hasStarted else { return ("plan \(Self.clock(pace.expectedClose))" + next, .white.opacity(0.5)) }
     let delta = elapsed - pace.expected(atToken: tracker.position)
     let projected = pace.projectedFinish(elapsed: elapsed, position: tracker.position)
     let sign = delta >= 0 ? "+" : "−"
@@ -617,7 +619,7 @@ final class PrompterModel: ObservableObject {
   }
 
   var cutSuggestion: String? {
-    guard let pace, clockStart != nil else { return nil }
+    guard let pace, clock.hasStarted else { return nil }
     let projected = pace.projectedFinish(elapsed: elapsed, position: tracker.position)
     guard pace.level(projected: projected) != .onTime else { return nil }
     return pace.suggestedCut(currentStep: currentStep)

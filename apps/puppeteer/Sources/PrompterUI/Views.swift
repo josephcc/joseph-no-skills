@@ -266,7 +266,7 @@ struct HeaderView: View {
         Spacer(minLength: 8)
         Text(PrompterModel.clock(model.elapsed))
           .font(.system(size: 18 * s, weight: .medium).monospacedDigit())
-          .foregroundStyle(model.clockStart == nil ? .white.opacity(0.4) : .white)
+          .foregroundStyle(model.clock.isRunning ? .white : .white.opacity(0.4))
           .fixedSize()
         if let p = model.paceInfo {
           // The whole readout if it fits, else just how far ahead or behind (narrow iPhones).
