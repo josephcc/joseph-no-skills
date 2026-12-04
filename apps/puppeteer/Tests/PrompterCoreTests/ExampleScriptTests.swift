@@ -55,10 +55,10 @@ import Testing
     #expect(s.checkpoints.count == 4)
     let first = try #require(s.checkpoints.first)
     #expect(first.step == 1)  // "Step 2, …" is the second step
-    #expect(first.expected == 50)
-    #expect(first.cutAfter == 70)
+    #expect(first.expected == 70)
+    #expect(first.cutAfter == 95)
     #expect(s.checkpoints.last?.step == 5)  // "Close" is the last step
-    #expect(s.checkpoints.last?.expected == 180)
+    #expect(s.checkpoints.last?.expected == 195)
   }
 
   @Test func theRunningLateCutsComeOutOfTheNotes() throws {

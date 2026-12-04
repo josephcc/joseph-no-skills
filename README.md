@@ -3,8 +3,9 @@
 > Personal [Claude Code](https://claude.com/claude-code) skills, each built to kill a specific bit
 > of friction in how I actually work with coding agents.
 
-Six skills today, in a layout that lets me drop in more. Each top-level directory is one
-self-contained skill; install once and Claude Code auto-loads them in any repo.
+Seven skills today, in a layout that lets me drop in more. Each top-level directory is one
+self-contained skill; install once and Claude Code auto-loads them in any repo. `apps/` is the
+exception: it holds the apps a skill drives, not skills.
 
 | Skill | One-liner |
 |---|---|
@@ -13,6 +14,7 @@ self-contained skill; install once and Claude Code auto-loads them in any repo.
 | [**`write-like-joseph`**](#-write-like-joseph--paper-prose-in-my-voice-not-an-llms) | Draft and revise academic-paper sections in my writing voice, grounded in section-by-section examples from my published papers (the examples themselves are local-only, not in the repo). |
 | [**`watch-recording`**](#-watch-recording--read-an-hour-long-meeting-you-cant-load) | "Watch" a recording that is far too large to load — read its transcript, and open only the handful of timestamp-named frames where the screen is the point. |
 | [**`thematic-analysis`**](#-thematic-analysis--braun--clarke-coding-with-the-books-kept) | Code interview transcripts the Braun & Clarke way, interview by interview, in a local review workbench: dispute a coding on the transcript, restructure the codebook by dragging, read coverage as a map, sort themes on a board, pick quotes against a live attribution spread. Every quote is copied from the transcript by script and re-verified, and coverage is computed, not estimated. |
+| [**`puppeteer-script`**](#-puppeteer-script--write-a-talk-a-teleprompter-can-follow) | Write, edit and check the script a talk is given from — steps, lines to say, stage directions, waits, screenshots, clock checkpoints — for [Puppeteer](apps/puppeteer), the teleprompter in this repo that follows your place in it by listening. Every mistake in that format fails silently; the checker is what catches them, and tells you how long the talk really runs. |
 | [**`revise-paper`**](#-revise-paper--review-a-revision-of-a-paper-change-by-change-in-the-paper) | Review every change made to a LaTeX paper, and every further change proposed (a trim, an R&R, a copyedit, citation fixes, the response letter), in a viewer that renders the whole paper, and the letter beside it, with each change marked in place. Keep or revert, accept or reject, reword, or comment to have the agent revise; a texcount meter tracks the limit when there is one, and every decision stays reversible. |
 
 ---
@@ -309,3 +311,47 @@ press *Write to paper*.
 - **Safe writes**: edits re-anchor after outside changes, go stale when their text changes, and
   `apply` refuses to write a stale one. Reverting or rejecting after a write restores the text.
 
+
+---
+
+## 🎭 `puppeteer-script` — write a talk a teleprompter can follow
+
+**Why I built it.** I built [Puppeteer](apps/puppeteer) — a floating teleprompter that *listens*,
+works out where in my script I am from what I'm saying, and shows the line I'm on, what to do next
+and what to say next — because a conference demo is the one talk you can't read off a slide: your
+hands are busy driving the thing. It needs its script in a particular markdown dialect, and the
+problem is that **every mistake in that dialect fails quietly**. Lines above the first step are
+dropped. Without a `# The script` heading, your notes become steps. A checkpoint row written `1m`
+instead of `1:00` doesn't error — the clock just silently has one fewer checkpoint. And a line like
+"I can add any of them from here" reads perfectly on the page while being a line the tracker can
+never land on, because it has one word in it that isn't a stopword.
+
+So this skill writes those files, edits them, and checks them. `check_script.py` parses a script
+exactly the way the app's Swift parser does, reports what would come out wrong, and — the part I
+use most — prints where the time actually goes:
+
+```
+script.md — 17 steps, 103 lines to say, 1316 words
+
+  4. What a triple looks like               12 lines   133 words   1:25
+  15. Ask the agent about the hypotheses    14 lines   175 words   1:52
+  …
+  total                                    103 lines  1316 words  14:02   at 150 wpm × 1.6
+
+checkpoints
+  Step 4, the triple and All nodes      due  3:40  — at this pace you reach it at 3:54  ⚠
+  Close                                 due 14:30  — you reach it at 14:02
+```
+
+**Highlights**
+- **Written words are 60% of spoken time.** Across real runs of a 15-minute demo I said 1.6–1.7×
+  what I'd written, so the estimate scales by that, not by word count. It's the only timing number
+  that ever matched reality.
+- **Errors are things that parse.** Step numbers with a gap (checkpoints find a step by its
+  number), a checkpoint that cuts before it's due, a screenshot that isn't there, a table row the
+  app can't read sitting among rows it can.
+- **It knows what the tracker knows**: "content word" means what it means to the app, from the same
+  stopword list — and a test fails if the two drift apart.
+- **The format documents itself**: `apps/puppeteer/examples/example-script.md` is a short talk
+  *about* Puppeteer, written in the dialect it explains, and it's what the app opens before you've
+  opened one of your own.

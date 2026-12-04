@@ -15,6 +15,7 @@ SKILLS=(
   watch-recording
   thematic-analysis
   revise-paper
+  puppeteer-script
 )
 
 mkdir -p "${DEST_DIR}"
@@ -66,6 +67,9 @@ echo "  thematic-analysis: uv (runs scripts/ta.py with pyyaml), pdftotext (brew 
 echo "                     and the Braun & Clarke 2006 PDF dropped in thematic-analysis/source/"
 echo "                     (not distributed); bun/node for the review workbench (app/) and the"
 echo "                     interactive-plan viewer. First \`ta.py open\` installs deps + builds it."
+echo "  puppeteer-script : python3 3.10+ (stdlib only) for scripts/check_script.py. The teleprompter"
+echo "                     itself is apps/puppeteer (Swift 6 / Xcode); the skill writes its scripts"
+echo "                     and does not need it built."
 echo "  revise-paper     : python3 3.10+ (stdlib only), texcount (TeX Live) for word counts, pdftoppm"
 echo "                     (brew install poppler) for PDF figures, bun/node for the viewer (app/). The"
 echo "                     first \`node app/server.mjs <review-folder>\` installs deps + builds it."

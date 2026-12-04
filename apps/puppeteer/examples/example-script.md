@@ -5,11 +5,13 @@ you haven't opened a script of your own, and it is the worked example for the `p
 skill. Copy it and write over it.
 
 - **Quoted lines are what you say. `▸` lines are what you do.**
-- **One line is one thought**, however long — a line is what the app tracks you by, so never wrap a
-  sentence across two of them.
+- **A line is one step of tracking.** Break a long sentence across two lines wherever you want the
+  app to move with you; just leave each line a couple of distinctive words of its own, or it has
+  nothing to recognise it by.
 - *Wait lines* are elastic: stop as soon as the thing you are waiting for lands.
-- **1:40 of script. Budget 3:00, hard stop 3:30** — you say about 1.6× what is written, so the
-  slack is for what you add on your feet, not for more material.
+- **2:00 of written script, about 3:15 as spoken. Budget 3:30, hard stop 4:00** — you say about
+  1.6× what is written, so the slack is for what you add on your feet, not for more material.
+  `check_script.py` works this out for you, and says which checkpoints you can't reach.
 
 ---
 
@@ -88,14 +90,14 @@ pass one behind, once when you pass one ahead.
 
 ### Clock checkpoints
 
-The last column is when you would run past the 3:30 hard stop unless you cut something.
+The last column is when you would run past the 4:00 hard stop unless you cut something.
 
 | When you finish | Expected | Cut if later than |
 | --- | --- | --- |
-| Step 2, the panel explained | 0:50 | 1:10 |
-| Step 4, the build is done | 2:05 | 2:35 |
-| Step 5, the checklist shown | 2:45 | 3:10 |
-| Close | 3:00 | 3:30 |
+| Step 2, the panel explained | 1:10 | 1:35 |
+| Step 4, the build is done | 2:25 | 2:55 |
+| Step 5, the checklist shown | 3:00 | 3:30 |
+| Close | 3:15 | 3:45 |
 
 ### If you are running late
 
