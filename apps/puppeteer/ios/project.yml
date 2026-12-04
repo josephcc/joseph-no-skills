@@ -15,10 +15,10 @@ targets:
     sources:
       - path: Sources
       - path: Assets.xcassets
-      # The demo script and its screenshots, bundled at build time; rebuild after editing them.
-      - path: ../../demos/script-v2.md
-        buildPhase: resources
-      - path: ../../demos/v2-snapshots
+      # The script and its screenshots, bundled at build time; rebuild after editing them.
+      # support/stage-script.sh writes this folder — PUPPETEER_SCRIPT, or the example — and
+      # make-ios.sh runs it before generating the project, so it is never in git.
+      - path: Script
         type: folder
         buildPhase: resources
     dependencies:

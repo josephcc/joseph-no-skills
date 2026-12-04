@@ -1,12 +1,25 @@
 # Puppeteer
 
-Puppeteer is a floating teleprompter for the symposium demo. It listens to you, works out where
-you are in `../demos/script-v2.md`, and shows the line you're on, what to do next and what to say
-next. Speech is recognised on this Mac (Apple's on-device recogniser); no audio leaves it or is saved.
+Puppeteer is a floating teleprompter that listens. Give it your talk as one markdown file and it
+works out where in it you are from what you say, showing the line you're on, what to do next and
+what to say next. Speech is recognised on this Mac (Apple's on-device recogniser); no audio leaves
+it or is saved.
 
 ```bash
 bash support/make-app.sh          # builds it and installs /Applications/Puppeteer.app
-open /Applications/Puppeteer.app  # or: open /Applications/Puppeteer.app --args --script other.md
+open /Applications/Puppeteer.app  # or: open /Applications/Puppeteer.app --args --script talk.md
+```
+
+**The script.** `examples/example-script.md` is the format, and is itself a short talk about
+Puppeteer — the app opens it until you open one of your own. Write yours anywhere you like
+(a talk script is yours, and this repo is public): the app remembers the last one you opened,
+`--script PATH` overrides for one launch, and `PUPPETEER_SCRIPT` is what the build scripts and
+tests read. The `puppeteer-script` skill in this repo writes and checks these files.
+
+```bash
+export PUPPETEER_SCRIPT=~/talks/keynote.md
+bash support/make-app.sh                           # bundles it as the app's default
+python3 ../../puppeteer-script/scripts/check_script.py "$PUPPETEER_SCRIPT"   # parse + timing report
 ```
 
 The bundle ids are still `dev.local.prompter` (Mac) and `dev.local.prompter.touch` (iPhone/iPad)
@@ -30,9 +43,11 @@ A device new to your developer account is registered with it on its first build.
 Or open it in Xcode: `xcodegen generate --spec ios/project.yml`, open `ios/Puppeteer.xcodeproj`,
 pick your device and Run. It is signed for your team; the bundle id is `dev.local.prompter.touch`.
 
-- **The script is built in**, with its screenshots, so rerun `make-ios.sh` after editing
-  `script-v2.md`. To use another script without rebuilding, ⋯ → *Open a script…* picks a `.md`
-  from Files (screenshots don't come with it).
+- **The script is built in**, with its screenshots, so rerun `make-ios.sh` after editing it. Which
+  one travels is `PUPPETEER_SCRIPT`, or the example; `support/stage-script.sh` copies it and the
+  screenshots it references into `ios/Script/` (gitignored) just before the build. To use another
+  script without rebuilding, ⋯ → *Open a script…* picks a `.md` from Files (screenshots don't come
+  with it).
 - **The control bar** does what the Mac's ⌃⌥ hotkeys do: start of step, previous line, listen,
   next line, next step, and the "did I forget anything?" checklist; ⋯ has copy prompt, restart,
   text size and screenshots. A paired keyboard's arrows and space work too. Copy prompt reaches the
@@ -114,7 +129,7 @@ at all if on time (`PaceNudge`). It also shows the pace readout.
 - **The clock:** elapsed time, how far ahead or behind the script's checkpoints you are, when you'll
   finish at this rate, and the next checkpoint. If the projected finish passes 12:00 it turns amber,
   and the first running-late cut from the script that's still ahead appears.
-- **Editing the script:** save `script-v2.md` and it reloads within a second, keeping your place.
+- **Editing the script:** save the file and it reloads within a second, keeping your place.
   Quoted `>` lines are what it follows; `▸` lines are actions; `*Wait line…*` marks a wait block.
 - **Screen sharing:** the window asks macOS to keep it out of screen captures (View → Visible in
   Screen Sharing turns that off). Check it with your actual call app before relying on it, or share
@@ -126,8 +141,8 @@ Run the app's binary from the repo root with `--play`:
 
 ```bash
 P=/Applications/Puppeteer.app/Contents/MacOS/Puppeteer
-$P --play plan/presentations/demos/practice1-v2/practice1-v2.mkv              # practice 1, normal speed
-$P --play plan/presentations/demos/practice1-v2/practice1-v2.mkv --speed 1.5 --from 6:30
+$P --play ~/recordings/practice1.mkv                        # normal speed
+$P --play ~/recordings/practice1.mkv --speed 1.5 --from 6:30
 ```
 
 It plays the recording and feeds the prompter what Apple's recogniser heard in it, in time with the
@@ -141,9 +156,9 @@ audio, as if you were saying it live. While it plays (click the prompter window 
 
 - `--speed` and `--from` (seconds or `M:SS`) set where it starts; the keys change it from there.
 - It needs a record of what was heard: `NAME-apple.jsonl` (or `NAME-words.json`), beside the
-  recording or in `testdata/`. Practice 1 and the voice-clone track have theirs. For a new
-  recording, make one with `$P --replay RECORDING --out testdata/NAME-apple.jsonl` (about a third of
-  the recording's length).
+  recording or in `testdata/` (gitignored — a recording of a talk is yours). For a new recording,
+  make one with `$P --replay RECORDING --out testdata/NAME-apple.jsonl` (about a third of the
+  recording's length).
 - `.mkv` and `.webm` screen recordings are converted once with ffmpeg and cached in
   `~/Library/Caches/dev.local.prompter`; the first start takes a few seconds longer.
 - `--heard FILE` on its own (no `--play`) replays silently; `--heard` with `--play` picks the record.
@@ -161,7 +176,8 @@ it searches further ahead.
 
 ```bash
 swift test                                                   # parser, tracker, pace
-.build/release/prompter-eval ../demos/script-v2.md testdata/practice1-v2-apple.jsonl   # score the tracker
+PUPPETEER_SCRIPT=~/talks/keynote.md swift test               # …and the suites that need a real talk script
+.build/release/prompter-eval ~/talks/keynote.md testdata/practice1-apple.jsonl   # score the tracker
 /Applications/Puppeteer.app/Contents/MacOS/Puppeteer --replay AUDIO --out PARTIALS.jsonl --speed 3
 xcodebuild test -project ios/Puppeteer.xcodeproj -scheme PuppeteerTouch \
   -destination 'platform=iOS Simulator,name=iPad mini (A17 Pro)'   # real pinches (ios/UITests)

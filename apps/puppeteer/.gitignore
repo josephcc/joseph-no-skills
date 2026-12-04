@@ -3,3 +3,11 @@ build/
 *.app
 ios/*.xcodeproj
 ios/Generated/
+
+# Staged by support/stage-script.sh at build time: the script the app carries, with its
+# screenshots. Yours lives outside this repo (PUPPETEER_SCRIPT); the example is in examples/.
+ios/Script/
+
+# Recorded speech to replay through the tracker (--play, prompter-eval). These are recordings
+# of real talks: keep them local.
+testdata/

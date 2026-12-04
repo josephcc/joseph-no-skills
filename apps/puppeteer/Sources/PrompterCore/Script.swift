@@ -47,7 +47,7 @@ public struct Checkpoint: Sendable, Equatable {
   public let cutAfter: Double
 }
 
-/// A talk script in the script-v2.md dialect:
+/// A talk script in Puppeteer's markdown dialect (examples/example-script.md is one):
 /// `## N. Title` steps, `▸` actions, `>` lines to say (a bare `>` breaks a paragraph),
 /// `*Wait line…*` labels, `<img>` screenshots, and anything else as a note.
 /// The script is the part under `# The script…`, up to the next top-level heading.

@@ -29,15 +29,35 @@ enum Platform {
     #endif
   }
 
-  /// The script to open when none was chosen: the demo script in the repo on the Mac, the copy
-  /// bundled at build time on iPhone and iPad.
+  /// The script to open when none was chosen and none was opened before.
   static var defaultScript: URL {
-    #if os(macOS)
-    URL(fileURLWithPath: "/Users/josephc/git/s2/science-kg/plan/presentations/demos/script-v2.md")
-    #else
-    Bundle.main.url(forResource: "script-v2", withExtension: "md")
-      ?? URL(fileURLWithPath: "/nonexistent/script-v2.md")
-    #endif
+    resolveScript(
+      env: ProcessInfo.processInfo.environment,
+      bundled: Bundle.main.url(forResource: "script", withExtension: "md", subdirectory: "Script"),
+      near: URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath(),
+      exists: { FileManager.default.fileExists(atPath: $0.path) })
+      ?? URL(fileURLWithPath: "examples/example-script.md")  // named in the app's "can't read" error
+  }
+
+  /// Where that comes from, in order: `PUPPETEER_SCRIPT`, which is how you point the app at the
+  /// script you give talks from (it lives outside this repo); the copy the build bundled, which is
+  /// the example unless `make-app.sh` / `make-ios.sh` were given one; and, for a `swift run` out of
+  /// a checkout, the example beside the executable. A path that is set but missing is still
+  /// returned, so the app names the file it can't read instead of quietly opening another one.
+  static func resolveScript(
+    env: [String: String], bundled: URL?, near executable: URL, exists: (URL) -> Bool
+  ) -> URL? {
+    if let path = env["PUPPETEER_SCRIPT"], !path.isEmpty {
+      return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+    }
+    if let bundled { return bundled }
+    var dir = executable.deletingLastPathComponent()
+    for _ in 0..<4 {  // .build/release/Puppeteer -> the package root
+      let candidate = dir.appendingPathComponent("examples/example-script.md")
+      if exists(candidate) { return candidate }
+      dir = dir.deletingLastPathComponent()
+    }
+    return nil
   }
 
   /// The value after `name` on the command line (or in the simulator's launch arguments).

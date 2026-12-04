@@ -2,12 +2,11 @@ import Foundation
 import Testing
 @testable import PrompterCore
 
-/// Off-script talk during the agent waits of the real script (skipped if the script isn't there).
-@Suite struct OffScriptOnTheRealScript {
-  static let url = URL(fileURLWithPath: "/Users/josephc/git/s2/science-kg/plan/presentations/demos/script-v2.md")
-  let script: Script? = (try? String(contentsOf: Self.url, encoding: .utf8)).map {
-    Script.parse($0, baseDir: Self.url.deletingLastPathComponent())
-  }
+/// Off-script talk during the waits of a real talk script — a long one, with many steps and
+/// several waits, which the example in `examples/` is deliberately too small to be. Set
+/// `PUPPETEER_SCRIPT` to yours to run these; without it they are skipped, not failed.
+@Suite(.enabled(if: YourScript.isPresent)) struct OffScriptOnYourOwnScript {
+  let script = YourScript.script
 
   /// The first line of each wait block: where you'd be standing while the agent works.
   var waitStarts: [Int] {

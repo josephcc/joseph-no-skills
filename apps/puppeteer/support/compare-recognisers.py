@@ -1,7 +1,7 @@
 """Scores recogniser replays of a clip of practice 1 against whisper's word timings: how many of the
 spoken words each got, and how long after a word ended it first appeared (in its final form).
 
-  ffmpeg -ss 140 -t 90 -i ../demos/practice1-v2/practice1-v2.mkv -vn -ac 1 -ar 16000 clip.wav
+  ffmpeg -ss 140 -t 90 -i ~/recordings/practice1.mkv -vn -ac 1 -ar 16000 clip.wav
   # replay it at 1x through each recogniser (README, "Comparing recognisers"), then:
   python3 support/compare-recognisers.py 88 apple.jsonl analyzer.jsonl
 

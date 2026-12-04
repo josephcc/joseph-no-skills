@@ -1,9 +1,10 @@
 #!/bin/bash
 # Builds the iPhone/iPad app and installs it on a connected device (the first one, or one whose
 # name or model contains what you pass), registering the device with your developer account if it
-# is new. The demo script and screenshots are bundled in, so rerun this after editing them.
-#   bash support/make-ios.sh            # first connected iPhone/iPad
+# is new. The script and its screenshots are bundled in, so rerun this after editing them.
+#   bash support/make-ios.sh            # first connected iPhone/iPad, carrying the example script
 #   bash support/make-ios.sh iPhone     # a connected device whose name or model contains "iPhone"
+#   PUPPETEER_SCRIPT=~/talks/keynote.md bash support/make-ios.sh    # carrying your own script
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NAME="${1:-}"
@@ -30,6 +31,8 @@ fi
 UDID=${DEST%%$'\t'*}
 MODEL=$(echo "$DEST" | cut -f2)
 echo "Building for $(echo "$DEST" | cut -f3)…"
+# The script travels with the app, so it is staged before the project is generated.
+bash support/stage-script.sh ios/Script
 xcodegen generate --spec ios/project.yml --quiet
 xcodebuild -project ios/Puppeteer.xcodeproj -scheme PuppeteerTouch -destination "id=$UDID" \
   -derivedDataPath build/ios -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet build \

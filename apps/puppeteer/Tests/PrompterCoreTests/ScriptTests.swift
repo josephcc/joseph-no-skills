@@ -77,18 +77,15 @@ import Testing
     #expect(s.weights[s.units[6].tokenRange.lowerBound + agent] < mito)
   }
 
-  @Test func parsesTheRealScriptIfPresent() throws {
-    let url = URL(fileURLWithPath: "/Users/josephc/git/s2/science-kg/plan/presentations/demos/script-v2.md")
-    guard let md = try? String(contentsOf: url, encoding: .utf8) else { return }
-    let real = Script.parse(md, baseDir: url.deletingLastPathComponent())
-    // 17 steps since Local Agent (the old step 17) was cut on 3 Dec and the close renumbered.
-    #expect(real.steps.count == 17)
-    #expect(real.steps.map(\.number) == Array(1...17))
-    #expect(real.units.count > 80)
-    #expect(real.checkpoints.count == 9)
-    #expect(real.checkpoints.last?.step == 16)   // "Close" resolves to the last step's index
-    #expect(real.lateCuts.count == 5)
-    #expect(real.items.filter { $0.kind == .action }.count > 25)
+  /// A talk-length script, when `PUPPETEER_SCRIPT` points at one: the fixture above and the
+  /// example in `examples/` are both small, and some of what the parser does only shows at length.
+  /// What any script must parse to is checked in `YourOwnScript`.
+  @Test(.enabled(if: YourScript.isPresent)) func parsesAWholeTalkScript() throws {
+    let real = try #require(YourScript.script)
+    #expect(real.steps.count > 5)
+    #expect(real.units.count > 50)
+    #expect(real.items.filter { $0.kind == .action }.count > 10)
+    #expect(real.checkpoints.last?.step == real.steps.count - 1)  // "Close" is the last step
   }
 }
 

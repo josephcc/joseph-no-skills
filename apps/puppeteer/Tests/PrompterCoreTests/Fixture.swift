@@ -1,7 +1,7 @@
 import Foundation
 @testable import PrompterCore
 
-/// A small script in the same markdown dialect as script-v2.md.
+/// A small script in the same markdown dialect as examples/example-script.md.
 let fixtureMarkdown = """
 # A demo script
 
