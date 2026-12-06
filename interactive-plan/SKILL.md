@@ -75,8 +75,17 @@ pie showData
 ```
 ````
 
-Three things to know:
+Five things to know:
 
+- **Every diagram can be flipped to its source.** A **Source** button on the figure swaps the
+  drawing for the fence as written (Copy button included) and back again. The reader never has to
+  take the picture's word for it.
+- **A diagram too big for the column opens in a popup instead.** If fitting it to the prose column
+  would make it taller than a screenful, or shrink its labels past reading, the viewer draws a card
+  naming the diagram and its size; clicking it opens the diagram full size in a dialog that Esc,
+  the Close button, or a backdrop click dismisses. Small diagrams — a pie, a short flowchart — are
+  embedded as normal, which is the common case. Inline ones also get a small **Open** if you want
+  a closer look.
 - **The source stays visible if the diagram fails.** A fence that mermaid cannot parse keeps its
   text, gets a red rule down the left, and puts the parser's message in the element's `title`. It
   never silently disappears.

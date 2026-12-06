@@ -99,8 +99,9 @@ This <tool_call> tag and {"name":"example"} remain plain text.
 
 ## Mermaid diagrams
 
-A `mermaid` fence is drawn as a diagram in the viewer. In the PDF export, which renders without a
-browser, the same fence comes out as the code block below.
+A `mermaid` fence is drawn as a diagram in the viewer, with a **Source** button to flip it back to
+what was written. In the PDF export, which renders without a browser, the same fence comes out as
+the code block below.
 
 ```mermaid
 pie showData
@@ -109,6 +110,19 @@ pie showData
   "came back, in a graph they did not create" : 2
   "created a graph, did not come back" : 7
   "used it during the symposium only" : 17
+```
+
+A diagram too large to draw in the column — taller than a screenful once fitted, or so wide that
+fitting it would shrink the labels past reading — stands down to a card and opens in a popup at
+full size instead:
+
+```mermaid
+flowchart TD
+  a1[Corpus IDs] --> b1[S2 metadata] --> c1[Vespa full text] --> d1[Findings v1]
+  d1 --> e1[Ontology] --> f1[Findings v2] --> g1[Triplets] --> h1[Causal graph]
+  h1 --> i1[Collapse] --> j1[Statement corpus] --> k1[Hypotheses] --> l1[Theory]
+  l1 --> m1[Evaluation] --> n1[Ranking] --> o1[Report]
+  o1 --> p1[Reviewed] --> q1[Shared] --> r1[Archived]
 ```
 
 A diagram that does not parse keeps its source, so the author can see what was wrong:

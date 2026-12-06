@@ -1596,7 +1596,113 @@ body {
   margin: 1rem 0;
   text-align: center;
 }
-.ip-md .ip-mermaid-figure svg {
+.ip-md .ip-mermaid-render svg {
   max-width: 100%;
   height: auto;
+}
+
+/* The two faces of a rendered diagram. data-ip-view says which one is up; the
+   Source button flips it. data-ip-fit says whether the diagram was drawn in
+   the column or stood down to a card that opens it in the popup. */
+.ip-md .ip-mermaid-figure[data-ip-view='diagram'] > pre.ip-mermaid-src,
+.ip-md .ip-mermaid-figure[data-ip-view='source'] > .ip-mermaid-render {
+  display: none;
+}
+.ip-md .ip-mermaid-figure > pre.ip-mermaid-src {
+  text-align: left;
+  margin: 0;
+}
+
+.ip-md .ip-mermaid-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  justify-content: flex-end;
+  margin-bottom: 0.25rem;
+}
+.ip-mermaid-kind {
+  margin-right: auto;
+  font-size: 0.68rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ip-mermaid-btn {
+  font-size: 0.68rem;
+  background: var(--asta-teal);
+  color: var(--asta-cream);
+  border: none;
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
+  cursor: pointer;
+}
+
+/* Stand-in for a diagram too large to draw in the column. The whole card is
+   the button, so there is one obvious thing to click. */
+.ip-mermaid-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 1.1rem 1rem;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: center;
+  color: inherit;
+  font: inherit;
+}
+.ip-mermaid-card:hover {
+  border-color: var(--asta-teal-60);
+}
+.ip-mermaid-card-title {
+  font-weight: 600;
+  color: var(--asta-teal);
+}
+.ip-mermaid-card-sub {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* The popup. Natural size inside a scrolling body: re-fitting the SVG to the
+   dialog would undo the reason for opening it. */
+.ip-mermaid-dialog {
+  width: 92vw;
+  max-width: 92vw;
+  height: 88vh;
+  max-height: 88vh;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.ip-mermaid-dialog::backdrop {
+  background: rgba(10, 50, 53, 0.45);
+}
+/* [open] matters: a bare `display: flex` would beat the UA's
+   `dialog:not([open]) { display: none }` and leave the dialog on the page. */
+.ip-mermaid-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ip-mermaid-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.ip-mermaid-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+  /* `safe` centring: a diagram narrower than the popup sits in the middle, but
+     one wider than it falls back to start-aligned, so its left edge stays
+     reachable by scrolling instead of overflowing out of reach. */
+  display: flex;
+  justify-content: safe center;
+  align-items: safe center;
 }
