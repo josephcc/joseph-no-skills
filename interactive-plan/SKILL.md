@@ -62,6 +62,30 @@ relative to the plan file, or an absolute path) is served by the viewer through 
 figures show in the browser without embedding. Only image types (png, jpg, gif, svg, webp) inside the
 plan's repository (or its directory, outside a repo) are served; `http(s)` images work as usual.
 
+**Mermaid diagrams render.** A ```` ```mermaid ```` fence is drawn as a diagram in the viewer —
+flowcharts, pie, sequence, state, gantt, whatever mermaid supports. Use one when a shape carries
+the point better than a table does; a funnel's outcomes as a pie, say, or a pipeline as a graph.
+
+````
+```mermaid
+pie showData
+  title Where the 30 ended up
+  "came back and worked in their own graph" : 4
+  "used it during the symposium only" : 17
+```
+````
+
+Three things to know:
+
+- **The source stays visible if the diagram fails.** A fence that mermaid cannot parse keeps its
+  text, gets a red rule down the left, and puts the parser's message in the element's `title`. It
+  never silently disappears.
+- **PDF export shows the source, not the diagram.** The print path renders without a browser, so a
+  mermaid fence comes out as a code block there. Put the number in the prose too if the PDF is how
+  it will be read.
+- **Only plan prose, never comment text.** Diagrams are not rendered from comments or answers:
+  those are user-authored and are escaped on the way in.
+
 **Open question** — a fork awaiting the user. Options carry rich markdown; the viewer auto-adds an
 "Other" choice + a freeform box, so list only real candidates.
 ```

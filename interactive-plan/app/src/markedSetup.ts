@@ -8,6 +8,17 @@ import { highlightCode, resolveLanguage, splitHighlightedLines } from './highlig
 // require the double form. Same regex as marked's, with `~~` fixed in both places.
 const DOUBLE_TILDE_DEL = /^~~(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))~~(?=[^~]|$)/;
 
+/** Text -> HTML text. marked escapes fence bodies itself for code; a mermaid
+ *  fence skips that path, so it needs its own. */
+function escapeForHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 let configured = false;
 
 /** Apply the shared marked configuration once. Both the viewer and the print/PDF
@@ -32,6 +43,19 @@ export function configureMarked(): void {
       // as written for the label; highlighting uses the resolved language, plain text if none.
       code({ text, lang, escaped }: Tokens.Code): string {
         const name = (lang || '').match(/^\S*/)?.[0] ?? '';
+        // A mermaid fence is a diagram, not code. Emit a container holding the
+        // source; the viewer swaps in an SVG after mount (src/mermaid.ts). The
+        // source stays in the DOM on purpose -- if mermaid fails to load or the
+        // diagram does not parse, the reader sees what was written instead of a
+        // blank space, and the print/PDF path (no browser at render time) shows
+        // it too.
+        if (name === 'mermaid') {
+          // Trailing newline like every other fence: codeBlocks.test.ts holds
+          // all of them to `source + '\n'`, and a block that quietly differs
+          // would be the one place copied text does not round-trip.
+          const src = text.replace(/\n$/, '') + '\n';
+          return `<pre class="ip-mermaid"><code>${escaped ? src : escapeForHtml(src)}</code></pre>\n`;
+        }
         const wrap = /(?:^|\s)wrap(?:\s|$)/.test(lang || '');
         const body = text.replace(/\n$/, '') + '\n';
         const html = escaped ? body : highlightCode(body, name);

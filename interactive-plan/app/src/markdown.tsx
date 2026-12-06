@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { marked } from 'marked';
 import { configureMarked } from './markedSetup';
+import { renderMermaid } from './mermaid';
 import { decodeEntities, protectedRanges } from './parser';
 import { planPathFromUrl } from './api';
 
@@ -261,6 +262,10 @@ export function Markdown({
     if (escapeHtml) scrubLinks(ref.current);
     rewritePlanLinks(ref.current);
     rewriteImageSrcs(ref.current);
+    // Trusted plan prose only. User-authored text (comment notes, answers) is
+    // escaped on the way in; rendering a diagram from it would hand untrusted
+    // input to a renderer that builds SVG.
+    if (!escapeHtml) renderMermaid(ref.current);
   }, [html, escapeHtml]);
   return <div className="ip-md" ref={ref} dangerouslySetInnerHTML={{ __html: html }} />;
 }

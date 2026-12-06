@@ -96,3 +96,24 @@ Use `text` when no coloring is wanted. An unlabeled or unknown-language fence is
 ```text
 This <tool_call> tag and {"name":"example"} remain plain text.
 ```
+
+## Mermaid diagrams
+
+A `mermaid` fence is drawn as a diagram in the viewer. In the PDF export, which renders without a
+browser, the same fence comes out as the code block below.
+
+```mermaid
+pie showData
+  title Where the 30 ended up
+  "came back and worked in their own graph" : 4
+  "came back, in a graph they did not create" : 2
+  "created a graph, did not come back" : 7
+  "used it during the symposium only" : 17
+```
+
+A diagram that does not parse keeps its source, so the author can see what was wrong:
+
+```mermaid
+pie
+  this is not a pie chart
+```

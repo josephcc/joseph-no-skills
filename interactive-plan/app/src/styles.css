@@ -1582,3 +1582,21 @@ body {
   color: var(--asta-teal-60);
   user-select: none;
 }
+
+/* Mermaid diagrams. The <pre> is what a ```mermaid fence becomes; it is visible
+   only while the diagram is pending, or if it failed -- src/mermaid.ts replaces
+   it with <figure class="ip-mermaid-figure"> on success. */
+.ip-md pre.ip-mermaid[data-ip-mermaid='pending'] {
+  opacity: 0.45;
+}
+.ip-md pre.ip-mermaid[data-ip-mermaid='error'] {
+  border-left: 3px solid var(--ip-danger, #b42318);
+}
+.ip-md .ip-mermaid-figure {
+  margin: 1rem 0;
+  text-align: center;
+}
+.ip-md .ip-mermaid-figure svg {
+  max-width: 100%;
+  height: auto;
+}
