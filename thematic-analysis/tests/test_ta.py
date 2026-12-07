@@ -6,43 +6,22 @@ quote check over a markdown document. Run:
 """
 from __future__ import annotations
 
-import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ta  # noqa: E402
-
-FIX = Path(__file__).parent / "fixtures"
+import make_fixture  # noqa: E402
 
 
 @pytest.fixture
 def study(tmp_path: Path) -> ta.Analysis:
-    """A rostered two-interview analysis folder with three accepted codes."""
-    root = tmp_path / "analysis"
-    root.mkdir()
-    for p in ("p1", "p2"):
-        shutil.copytree(FIX / p, tmp_path / p)
-    rc = ta.main(["-d", str(root), "init", "--study", "fixture", "--transcripts", str(tmp_path / "p1/transcript.md"), str(tmp_path / "p2/transcript.md")])
-    assert rc == 0
-    an = ta.Analysis(root)
-    an.study["participants"] = [
-        {"id": "INT", "role": "interviewer", "speakers": ["Joseph Chang"]},
-        {"id": "P1", "role": "participant", "speakers": ["Alice Example"]},
-        {"id": "P2", "role": "participant", "speakers": ["Bob Sample"]},
-    ]
-    an.study["transcripts"][0]["participants"] = ["P1"]
-    an.study["transcripts"][1]["participants"] = ["P2"]
-    an.save_study()
-    an.codebook["codes"] = [
-        {"id": "control", "name": "Sense of control over the agent", "status": "accepted", "definition": "Participant describes steering, fixing, or redirecting the agent's work.", "parent": None},
-        {"id": "control.rerun", "name": "Rerunning or editing a step", "status": "accepted", "definition": "Specifically editing/rerunning a plan step.", "parent": "control"},
-        {"id": "trust", "name": "Trust in generated summaries", "status": "accepted", "definition": "Whether and how the participant verifies AI summaries.", "parent": None},
-    ]
-    an.save_codebook()
-    return ta.Analysis(root)
+    """A rostered two-interview analysis folder with three accepted codes (tests/make_fixture.py,
+    which the daemon's tests build from too)."""
+    return ta.Analysis(make_fixture.build(tmp_path))
 
 
 def run(an: ta.Analysis, *argv) -> int:
@@ -921,8 +900,9 @@ def test_a_no_op_edit_does_not_bump_the_codebook(study: ta.Analysis):
     assert ta.stale_json(an)["stale"] == [] or all(r["severity"] == "recode" for r in ta.stale_json(an)["stale"])
 
 
-def test_two_passes_cannot_run_at_once(study: ta.Analysis):
+def test_two_passes_cannot_run_at_once(study: ta.Analysis, monkeypatch):
     """A pass rewrites whole data files, so two of them would clobber each other."""
+    monkeypatch.setattr(ta, "LOCK_WAIT_SECONDS", 0.3)   # the terminal's real wait is 10 s
     run(study, "extract", "T-01", "9", "--codes", "control")
     stage(study, "set-kind", "E-0001", kind="did")
     held = ta.apply_lock(ta.Analysis(study.root))
@@ -1775,3 +1755,925 @@ def test_open_registers_only_inside_a_claude_session(study: ta.Analysis, monkeyp
     assert "[handoff] waiting" in capsys.readouterr().out
     assert run(study, "open", "--no-open", "--no-handoff") == 0
     assert len(calls) == 1
+
+
+# ---- a shared session (plans/2026-12-07-shared-session.plan.md): names, rejection, checkpoints, share ----
+import os  # noqa: E402
+import re  # noqa: E402
+import stat  # noqa: E402
+import subprocess  # noqa: E402
+import threading  # noqa: E402
+
+
+def applied_log(an: ta.Analysis) -> list[dict]:
+    rows: list[dict] = []
+    for p in ta.applied_log_paths(ta.Analysis(an.root)):
+        rows += [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    return rows
+
+
+def exec_op(an: ta.Analysis, op: dict, *flags) -> int:
+    return ta.main(["-d", str(an.root), "exec", "--op", json.dumps(op), *flags])
+
+
+def test_who_reaches_the_applied_row_from_exec_and_accept(study: ta.Analysis, capsys):
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    capsys.readouterr()
+    assert exec_op(study, {"op": "set-kind", "target": "E-0001", "args": {"kind": "did"}, "who": "  Maya \n Lee "}, "--json") == 0
+    assert json.loads(capsys.readouterr().out)["applied"][0]["who"] == "Maya Lee"     # what the daemon parses
+    # a doubtful name is dropped, never repaired: 41 characters, the wrong type, nothing but space
+    for bad in ("x" * 41, 42, ["Maya"], "   ", None, "​"):
+        assert exec_op(study, {"op": "highlight", "target": "E-0001", "args": {"reason": "vivid"}, "who": bad}) == 0
+    assert exec_op(study, {"op": "highlight", "target": "E-0001", "args": {"reason": "no"}, "who": "y" * 40}) == 0
+    log = applied_log(study)
+    assert [o.get("who") for o in log] == ["Maya Lee"] + [None] * 6 + ["y" * 40]
+    assert all("who" not in o for o in log[1:7])            # absent, not null
+    assert all(o["by"] == "user" for o in log)              # a name never changes `by`
+    # shaped as the daemon shapes it: NFKC, control and format characters gone
+    assert ta.clean_who("Ｍaya​ L\x00ee") == "Maya Lee"
+    # accepting: the accepter signs the row; a name the staged row carried is who proposed it
+    an = ta.Analysis(study.root)
+    agent = ta.append_inbox(an, {"op": "set-kind", "target": "E-0001", "args": {"kind": "intent"}, "by": "agent"})
+    person = ta.append_inbox(an, {"op": "set-kind", "target": "E-0001", "args": {"kind": "said"}, "by": "user", "who": "Sam"})
+    capsys.readouterr()
+    assert run(study, "accept", agent["id"], "--who", "Joseph", "--json") == 0
+    acc = json.loads(capsys.readouterr().out)["accepted"][0]
+    assert (acc["by"], acc["who"], acc["proposed_by"]) == ("user", "Joseph", "agent") and "proposed_who" not in acc
+    assert run(study, "accept", person["id"]) == 0          # no --who: no name on the row
+    rows = {o["id"]: o for o in applied_log(study)}
+    assert rows[agent["id"]]["who"] == "Joseph"
+    assert "who" not in rows[person["id"]] and rows[person["id"]]["proposed_who"] == "Sam"
+
+
+def test_changes_and_inbox_print_the_name(study: ta.Analysis, capsys):
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    exec_op(study, {"op": "set-kind", "target": "E-0001", "args": {"kind": "did"}, "who": "Maya"})
+    exec_op(study, {"op": "highlight", "target": "E-0001", "args": {"reason": "vivid"}})       # no name: printed as before
+    proposal = ta.append_inbox(ta.Analysis(study.root), {"op": "set-kind", "target": "E-0001", "args": {"kind": "said"}, "by": "agent"})
+    run(study, "accept", proposal["id"], "--who", "Sam")
+    capsys.readouterr()
+    assert run(study, "changes") == 0
+    lines = capsys.readouterr().out.splitlines()
+    maya = next(l for l in lines if "(kind=did)" in l)
+    assert maya.lstrip().startswith("[Maya] ") and "[user]" not in maya
+    plain = next(l for l in lines if "highlight" in l)
+    assert "op-0002 [user] highlight E-0001" in plain and plain.lstrip()[0].isdigit()
+    sam = next(l for l in lines if "(kind=said)" in l)
+    assert sam.lstrip().startswith("[Sam] ") and sam.endswith("(accepted the agent's proposal)")
+    # inbox: who wrote each note of a thread
+    an = ta.Analysis(study.root)
+    thread = ta.append_inbox(an, {"op": "comment", "target": "E-0001", "args": {"text": "is this did?"}, "by": "user", "who": "Maya"})
+    ta.append_inbox(an, {"op": "reply", "target": thread["id"], "args": {"text": "yes, she did it twice"}, "by": "user", "who": "Sam"})
+    run(study, "reply", thread["id"], "It is did: she names the day.")
+    capsys.readouterr()
+    run(study, "inbox")
+    out = capsys.readouterr().out
+    assert f"{thread['id']} [Maya] comment E-0001" in out
+    assert "↳ [Sam] yes, she did it twice" in out and "↳ [agent] It is did" in out
+
+
+def test_reject_moves_a_proposal_to_the_rejected_log_with_the_name(study: ta.Analysis, capsys):
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    an = ta.Analysis(study.root)
+    merge = ta.append_inbox(an, {"op": "merge-code", "target": "control.rerun", "args": {"into": "control"}, "by": "agent"})
+    mine = ta.append_inbox(an, {"op": "set-kind", "target": "E-0001", "args": {"kind": "did"}, "by": "user", "who": "Sam"})
+    thread = ta.append_inbox(an, {"op": "comment", "target": "E-0001", "args": {"text": "why?"}, "by": "user"})
+    claimed = ta.append_inbox(an, {"op": "highlight", "target": "E-0001", "args": {"reason": "x"}, "by": "agent"})
+    rows = ta.read_inbox(an)
+    rows[-1]["status"], rows[-1]["claimed_at"] = "applying", dt.datetime.now().isoformat(timespec="seconds")
+    ta.write_inbox(an, rows)
+    before = (study.root / "inbox.jsonl").read_bytes()
+    # every id is checked before anything changes, in the words `accept` uses
+    for ids, words in ((["op-9999"], "no staged operation op-9999"),
+                       ([merge["id"], thread["id"]], f"{thread['id']} is a thread"),
+                       ([merge["id"], claimed["id"]], f"{claimed['id']} is applying; nothing to reject")):
+        with pytest.raises(SystemExit, match=words):
+            run(study, "reject", *ids, "--who", "Maya")
+        assert (study.root / "inbox.jsonl").read_bytes() == before
+        assert ta.rejected_log_paths(ta.Analysis(study.root)) == []
+    with pytest.raises(SystemExit, match=f"{claimed['id']} is applying; nothing to accept"):
+        run(study, "accept", claimed["id"])
+    capsys.readouterr()
+    assert run(study, "reject", merge["id"], mine["id"], merge["id"], "--who", "Maya", "--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [o["id"] for o in out["rejected"]] == [merge["id"], mine["id"]]            # a repeated id once
+    for o in out["rejected"]:
+        assert (o["status"], o["rejected_by"], o["who"]) == ("rejected", "user", "Maya") and o["rejected_at"]
+    # a person's own staged row can be rejected too; its author is kept as the proposer
+    assert out["rejected"][1]["by"] == "user" and out["rejected"][1]["proposed_who"] == "Sam"
+    log = [json.loads(l) for l in (study.root / "reviews" / f"{ta.today()}-rejected.jsonl").read_text().splitlines()]
+    assert log == out["rejected"]
+    an = ta.Analysis(study.root)
+    assert [o["id"] for o in ta.read_inbox(an)] == [thread["id"], claimed["id"]]
+    assert an.code("control.rerun")["status"] == "accepted" and applied_log(study) == []   # nothing was carried out
+    # a rejected id is spent: rejecting the newest row must not hand its number out again
+    last = ta.append_inbox(an, {"op": "drop", "target": "E-0001", "by": "agent"})
+    capsys.readouterr()
+    assert run(study, "reject", last["id"]) == 0
+    printed = capsys.readouterr().out
+    assert f"rejected {last['id']} [agent] drop E-0001" in printed and "-rejected.jsonl" in printed
+    assert "who" not in json.loads((study.root / "reviews" / f"{ta.today()}-rejected.jsonl").read_text().splitlines()[-1])
+    nxt = ta.append_inbox(ta.Analysis(study.root), {"op": "comment", "target": "E-0001", "args": {"text": "x"}})
+    assert ta.op_number(nxt["id"]) == ta.op_number(last["id"]) + 1
+
+
+def test_recent_applied_holds_the_last_thirty_in_the_order_applied(study: ta.Analysis):
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    for i in range(33):
+        exec_op(study, {"op": "highlight", "target": "E-0001", "args": {"reason": f"take {i} " + "x" * 300},
+                        **({"who": "Maya"} if i % 2 else {})})
+    # a log from an earlier day whose row has a higher id, and an archived thread: the order things
+    # took effect in (not id order), and changes only
+    (study.root / "reviews" / "2020-01-01-applied.jsonl").write_text(
+        json.dumps({"id": "op-0100", "at": "2020-01-01T09:00", "by": "agent", "op": "drop", "target": "E-0009",
+                    "status": "applied", "result": "gone"}) + "\n"
+        + json.dumps({"id": "op-0099", "op": "comment", "status": "resolved", "by": "user", "args": {"text": "?"}}) + "\n",
+        encoding="utf-8")
+    rows = ta.bundle_json(ta.Analysis(study.root))["recent_applied"]
+    assert [r["id"] for r in rows] == [f"op-{n:04d}" for n in range(4, 34)]
+    assert all(list(r) == ["id", "at", "by", "who", "op", "target", "result", "proposed_by"] for r in rows)
+    assert [r["who"] for r in rows[:2]] == ["Maya", None] and rows[0]["by"] == "user"
+    assert all(len(r["result"]) == 200 and r["result"].startswith("E-0001: flagged") for r in rows)
+    assert rows[0]["at"] == next(o for o in applied_log(study) if o["id"] == "op-0004")["applied_at"]
+    # the 2020 row is the oldest of all, whatever its id says
+    everything = ta.recent_applied(ta.Analysis(study.root), limit=40)
+    assert len(everything) == 34
+    assert everything[0] == {"id": "op-0100", "at": "2020-01-01T09:00", "by": "agent", "who": None, "op": "drop",
+                             "target": "E-0009", "result": "gone", "proposed_by": None}
+
+
+def test_recent_applied_puts_an_accepted_proposal_where_it_took_effect(study: ta.Analysis):
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    proposal = stage(study, "set-kind", "E-0001", kind="did")           # staged first: the oldest id
+    for reason in ("one", "two"):
+        exec_op(study, {"op": "highlight", "target": "E-0001", "args": {"reason": reason}, "who": "Maya"})
+    assert run(study, "accept", proposal["id"], "--who", "Joseph") == 0
+    rows = ta.bundle_json(ta.Analysis(study.root))["recent_applied"]
+    assert ta.op_number(proposal["id"]) < min(ta.op_number(r["id"]) for r in rows[:-1])
+    assert rows[-1]["id"] == proposal["id"] and rows[-1]["who"] == "Joseph"   # accepted last, listed last
+
+
+def test_text_that_cannot_be_written_is_refused_before_anything_changes(study: ta.Analysis, capsys):
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    before = (study.root / "extracts.jsonl").read_bytes()
+    logged = len(applied_log(study))
+    lone = "\ud83d"                                                      # half of an emoji, as JSON carries it
+    # a name with one is dropped, as any doubtful name is, and the gesture goes through unsigned
+    assert ta.clean_who("Ma" + lone + "ya") is None
+    # in the operation's own text it is refused, and the file and the log are as they were
+    for op in ({"op": "set-note", "target": "E-0001", "args": {"note": "half " + lone}},
+               {"op": "highlight", "target": "E-0001", "args": {"reason": lone}, "note": "x"},
+               {"op": "set-note", "target": "E-0001", "args": {"note": "fine"}, "note": lone}):
+        with pytest.raises(SystemExit, match="not valid Unicode"):
+            exec_op(study, op)
+    assert (study.root / "extracts.jsonl").read_bytes() == before
+    assert len(applied_log(study)) == logged
+    # prose arguments must be text: a number saved as a definition would break the next validate
+    with pytest.raises(SystemExit, match="definition must be text"):
+        exec_op(study, {"op": "split-code", "target": "control", "args": {"new_id": "control.other", "extracts": ["E-0001"], "definition": 5}})
+    with pytest.raises(SystemExit, match="name must be text"):
+        exec_op(study, {"op": "new-theme", "args": {"name": {"a": 1}}})
+    assert ta.Analysis(study.root).code("control.other") is None
+    # ...and the ones a handler saves just as they come: a context that is not text breaks `report` later
+    with pytest.raises(SystemExit, match="context must be text"):
+        exec_op(study, {"op": "set-context", "target": "E-0001", "args": {"context": {"a": 1}}})
+    with pytest.raises(SystemExit, match="notes must be text"):
+        exec_op(study, {"op": "set-participant", "target": "P1", "args": {"notes": ["a", "list"]}})
+    # the whole row is what the applied log holds, so the whole row is checked: `by` too
+    with pytest.raises(SystemExit, match="not valid Unicode"):
+        exec_op(study, {"op": "set-note", "target": "E-0001", "args": {"note": "fine"}, "by": "user" + lone})
+    assert (study.root / "extracts.jsonl").read_bytes() == before
+    assert len(applied_log(study)) == logged
+    assert run(study, "validate") == 0
+
+
+def test_the_code_index_leaves_an_id_that_is_not_a_key_to_the_scan(study: ta.Analysis):
+    an = ta.Analysis(study.root)
+    odd = {"id": ["not", "an", "id"], "name": "hand-edited", "status": "candidate"}
+    an.codebook["codes"].append(odd)
+    assert an.code("control")["id"] == "control"                         # the odd row does not stop a lookup
+    assert an.code(["not", "an", "id"]) is odd and an.code({"a": 1}) is None
+
+
+def test_the_code_index_answers_as_the_scan_did_through_every_change(study: ta.Analysis):
+    run(study, "extract", "T-01", "9", "--codes", "control.rerun")
+    run(study, "extract", "T-02", "7", "--codes", "trust")
+    an = ta.Analysis(study.root)
+
+    def as_scanned(*ids):
+        for cid in ids:
+            assert an.code(cid) is next((c for c in an.codebook["codes"] if c.get("id") == cid), None), cid
+
+    as_scanned("control", "control.rerun", "trust", "nope")                     # builds the index
+    ta.run_op(an, {"op": "rename-code", "target": "control.rerun", "args": {"new_id": "control.redo"}, "by": "user"})
+    assert an.code("control.rerun") is None and an.code("control.redo")["parent"] == "control"
+    ta.run_op(an, {"op": "new-code", "args": {"id": "speed", "definition": "How fast it felt."}, "by": "user"})
+    assert an.code("speed")["status"] == "candidate"
+    ta.run_op(an, {"op": "split-code", "target": "trust", "args": {"new_id": "checking", "extracts": ["E-0002"]}, "by": "user"})
+    assert an.code("trust.checking")["parent"] == "trust"
+    ta.run_op(an, {"op": "merge-code", "target": "control", "args": {"into": "speed"}, "by": "user"})
+    # the merge carried control's child under speed, renaming it on the way
+    assert an.code("control")["status"] == "merged" and an.resolve_code("control") == "speed"
+    assert an.code("control.redo") is None and an.code("speed.redo")["parent"] == "speed"
+    ta.run_op(an, {"op": "reparent", "target": "speed.redo", "args": {"parent": None}, "by": "user"})
+    assert an.code("speed.redo") is None and an.code("redo")["parent"] is None
+    as_scanned("control", "control.rerun", "control.redo", "speed", "speed.redo", "redo", "trust", "trust.checking", "nope")
+    assert ta.Analysis(study.root).extract("E-0001")["codes"] == ["redo"]       # and what was saved agrees
+    # what tests and hand edits do: an id changed in place, a duplicate appended, the list replaced
+    an.codebook["codes"][0]["id"] = "renamed-by-hand"
+    as_scanned("control", "renamed-by-hand")
+    an.codebook["codes"].append({"id": "trust", "name": "a second trust", "status": "candidate"})
+    as_scanned("trust")                                                           # the first, as the scan answers
+    an.codebook["codes"] = [{"id": "only", "name": "only", "status": "accepted"}]
+    assert an.code("only")["name"] == "only" and an.code("trust") is None
+    an.reload()
+    assert an.code("only") is None and an.code("speed")["status"] == "candidate"  # what is on disk again
+    as_scanned("speed", "redo", "trust", "trust.checking", "control", "nope")
+
+
+def _strip_generated(o):
+    if isinstance(o, dict):
+        return {k: _strip_generated(v) for k, v in o.items() if k != "generated"}
+    if isinstance(o, list):
+        return [_strip_generated(v) for v in o]
+    return o
+
+
+def test_the_payloads_are_the_same_under_two_hash_seeds(tmp_path: Path):
+    """Tied facets used to come out in set order, which Python randomises per process: the bundle
+    differed between two runs on unchanged files. The fixture is built to have ties everywhere."""
+    root = make_fixture.build(tmp_path, rich=True)
+    for argv in (["theme", "new", "Facets carve control"], ["theme", "new", "Trust is checked"],
+                 ["theme", "new", "A sub-theme", "--parent", "TH1"], ["theme", "assign", "facet-a", "--to", "TH1"],
+                 ["theme", "assign", "trust", "--to", "TH2"], ["theme", "assign", "facet-c", "--to", "TH3"],
+                 ["theme", "tension", "TH1", "--add", "E-0002"], ["theme", "select", "TH1", "--add", "E-0001", "E-0003"],
+                 ["stage", "--op", json.dumps({"op": "merge-code", "target": "facet-d", "args": {"into": "facet-c"}})],
+                 ["exec", "--op", json.dumps({"op": "assign-theme", "target": "facet-a", "args": {"theme": "TH2", "add": True}, "who": "Maya"})],
+                 ["mark-coded", "T-01"]):
+        assert ta.main(["-d", str(root), *argv]) == 0
+
+    def payload(seed: int, *argv) -> str:
+        res = subprocess.run([sys.executable, str(Path(ta.__file__).resolve()), "-d", str(root), *argv],
+                             capture_output=True, text=True, check=True, env={**os.environ, "PYTHONHASHSEED": str(seed)})
+        return json.dumps(_strip_generated(json.loads(res.stdout)), ensure_ascii=False)   # key order counts
+
+    for argv in (["bundle"], ["transcript", "T-01", "--json"], ["collate", "control", "--json"]):
+        assert payload(1, *argv) == payload(2, *argv), argv
+    splits = {s["code"]: s for s in json.loads(payload(3, "bundle"))["cooccur"]["splits"]}
+    facets = splits["control"]["facets"]
+    assert [f["n"] for f in facets] == [6, 6, 6, 6] and [f["with"] for f in facets] == ["facet-a", "facet-b", "facet-c", "facet-d"]
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch) -> Path:
+    """The workbench's home, pidfile, log and port, private to the test: nothing here can reach
+    ~/.ta-workbench, /tmp/ta-workbench.json or the real daemon, and nothing may start ngrok."""
+    h = tmp_path / "wb-home"
+    monkeypatch.setenv("TA_WORKBENCH_HOME", str(h))
+    monkeypatch.setenv("TA_WORKBENCH_PIDFILE", str(tmp_path / "wb.json"))
+    monkeypatch.setenv("TA_WORKBENCH_LOG", str(tmp_path / "wb.log"))
+    monkeypatch.setenv("TA_WORKBENCH_PORT", "0")
+    monkeypatch.setenv("TA_WORKBENCH_NO_NGROK", "1")
+    monkeypatch.setattr(ta, "NGROK_LOG", str(tmp_path / "ngrok.log"))
+    return h
+
+
+def data_files(root: Path) -> dict[str, bytes]:
+    return {n: (root / n).read_bytes() for n in ta.DATA_FILES if (root / n).exists()}
+
+
+def test_checkpoint_then_restore_returns_the_files_byte_for_byte(study: ta.Analysis, home: Path, capsys):
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    run(study, "theme", "new", "Stepwise control")
+    assert not (study.root / "inbox.jsonl").exists()
+    original = data_files(study.root)
+    capsys.readouterr()
+    assert run(study, "checkpoint", "--why", "before the session", "--json") == 0
+    cp = json.loads(capsys.readouterr().out)
+    assert set(cp) == {"checkpoint", "dir", "why", "skipped"} and cp["skipped"] is False and cp["why"] == "before the session"
+    assert Path(cp["dir"]).is_dir() and Path(cp["dir"]).parent.parent == home / "checkpoints"
+    # then: a gesture that writes a memo, a merge, and a comment, whose inbox did not exist before
+    exec_op(study, {"op": "assign-theme", "target": "control", "args": {"theme": "TH1", "why": "mid-run steering"}, "who": "Maya"})
+    exec_op(study, {"op": "merge-code", "target": "control.rerun", "args": {"into": "control"}})
+    later = stage(study, "comment", "TH1", text="is this the headline?")
+    assert (study.root / "inbox.jsonl").exists()
+    changed = data_files(study.root)
+    capsys.readouterr()
+    assert run(study, "checkpoint", "--restore", cp["checkpoint"], "--who", "Maya", "--json") == 0
+    res = json.loads(capsys.readouterr().out)
+    assert set(res) == {"restored", "saved", "op"} and res["restored"] == cp["checkpoint"] and res["saved"] != cp["checkpoint"]
+    assert data_files(study.root) == original               # byte for byte; inbox.jsonl, created since, is gone
+    # one more line in the applied log, never a rewind of it, under an id nothing ever had
+    log = applied_log(study)
+    assert [o["op"] for o in log] == ["new-theme", "assign-theme", "merge-code", "restore"]
+    row = log[-1]
+    assert row["id"] == res["op"] and ta.op_number(row["id"]) > ta.op_number(later["id"])
+    assert (row["by"], row["who"], row["view"], row["target"], row["status"]) == ("user", "Maya", "any", cp["checkpoint"], "applied")
+    assert row["args"] == {"from": cp["checkpoint"], "saved": res["saved"]}
+    assert row["result"] == f"restored the folder to the checkpoint of {cp['checkpoint']}; the state before it is checkpoint {res['saved']}"
+    nxt = ta.append_inbox(ta.Analysis(study.root), {"op": "comment", "target": "TH1", "args": {"text": "x"}})
+    assert ta.op_number(nxt["id"]) == ta.op_number(row["id"]) + 1
+    assert any(o["op"] == "restore" for o in ta.direct_changes(ta.Analysis(study.root)))   # the agent is told
+    # the state before the restore was kept, so the restore can itself be undone
+    capsys.readouterr()
+    run(study, "checkpoint", "--list", "--json")
+    listed = json.loads(capsys.readouterr().out)["checkpoints"]
+    assert [c["stamp"] for c in listed] == [res["saved"], cp["checkpoint"]]
+    assert listed[0]["why"] == f"before restoring {cp['checkpoint']}" and set(listed[0]) == {"stamp", "at", "why", "counts"}
+    (study.root / "inbox.jsonl").unlink()
+    assert run(study, "checkpoint", "--restore", res["saved"]) == 0
+    assert data_files(study.root) == changed
+
+
+def test_checkpoint_skips_an_unchanged_folder_and_keeps_the_newest_hundred(study: ta.Analysis, home: Path, capsys):
+    capsys.readouterr()
+    run(study, "checkpoint", "--json")
+    first = json.loads(capsys.readouterr().out)["checkpoint"]
+    run(study, "checkpoint", "--json")
+    assert json.loads(capsys.readouterr().out) == {"skipped": True, "latest": first}
+    run(study, "checkpoint")
+    assert f"nothing changed since {first}" in capsys.readouterr().out
+    # where, and private: the folder's last path components and a hash of its real path
+    folder = ta.checkpoint_folder(study)
+    real = os.path.realpath(study.root)
+    assert folder.parent == home / "checkpoints" and re.fullmatch(r"[A-Za-z0-9._-]{1,60}-[0-9a-f]{8}", folder.name)
+    assert folder.name.endswith("-" + __import__("hashlib").sha1(real.encode()).hexdigest()[:8]) and folder.name.startswith(Path(real).parts[-3])
+    assert all(stat.S_IMODE(d.stat().st_mode) == 0o700 for d in (home, home / "checkpoints", folder, folder / first))
+    assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in (folder / first).iterdir())
+    meta = json.loads((folder / first / "meta.json").read_text())
+    assert set(meta) == {"root", "at", "why", "files", "counts"} and meta["root"] == real
+    assert set(meta["files"]) == {"study.yaml", "codebook.yaml", "extracts.jsonl", "themes.yaml", "memos.md"}
+    assert meta["counts"] == {"extracts": 0, "codes": 3, "themes": 0}
+    # a hundred more, each after a change, most of them inside one second: the 101st prunes the oldest
+    an = ta.Analysis(study.root)
+    stamps = [first]
+    for i in range(100):
+        (study.root / "memos.md").write_text(f"# memo {i}\n", encoding="utf-8")
+        stamps.append(ta.take_checkpoint(an, why=f"change {i}")["checkpoint"])
+    assert len(set(stamps)) == 101                        # a second one in the same second gets -2, -3, ...
+    assert [c["stamp"] for c in ta.list_checkpoints(an)] == stamps[1:]
+    assert not (folder / first).exists()
+
+
+def test_a_damaged_newest_checkpoint_is_replaced_not_leaned_on(study: ta.Analysis, home: Path):
+    an = ta.Analysis(study.root)
+    ta.take_checkpoint(an, why="one")
+    folder = ta.checkpoint_folder(an)
+    damages = (lambda m: {**m, "files": {**m["files"], "study.yaml": "not a record"}},     # a record that is not a mapping
+               lambda m: {**m, "files": ["study.yaml"]},                                    # a manifest that is not one
+               None)                                                                         # no meta.json at all
+    for damage in damages:
+        meta = folder / ta.list_checkpoints(an)[-1]["stamp"] / "meta.json"
+        if damage is None:
+            meta.unlink()
+        else:
+            meta.write_text(json.dumps(damage(json.loads(meta.read_text()))), encoding="utf-8")
+        out = ta.take_checkpoint(an, why="again")          # nothing changed in the folder, and still a copy
+        assert out.get("checkpoint") and not out.get("skipped")
+    # the good one just taken is leaned on again
+    assert ta.take_checkpoint(an, why="again") == {"skipped": True, "latest": out["checkpoint"]}
+
+
+def test_restore_refuses_a_checkpoint_it_cannot_vouch_for_and_keeps_file_modes(study: ta.Analysis, home: Path, capsys):
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    os.chmod(study.root / "extracts.jsonl", 0o600)
+    capsys.readouterr()
+    run(study, "checkpoint", "--why", "one", "--json")
+    one = json.loads(capsys.readouterr().out)
+    exec_op(study, {"op": "set-kind", "target": "E-0001", "args": {"kind": "did"}})
+    changed = data_files(study.root)
+    # the same state again is skipped only while the newest checkpoint can still be restored
+    run(study, "checkpoint", "--why", "two", "--json")
+    two = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    run(study, "checkpoint", "--json")
+    assert json.loads(capsys.readouterr().out)["skipped"] is True
+    (Path(two["dir"]) / "extracts.jsonl").write_text("damaged\n", encoding="utf-8")
+    run(study, "checkpoint", "--json")
+    three = json.loads(capsys.readouterr().out)
+    assert three["skipped"] is False and three["checkpoint"] != two["checkpoint"]
+    # a damaged copy, and one with no manifest, are refused with the folder untouched
+    with pytest.raises(SystemExit, match="does not match the hash recorded"):
+        run(study, "checkpoint", "--restore", two["checkpoint"])
+    (Path(two["dir"]) / "meta.json").unlink()
+    with pytest.raises(SystemExit, match="its meta.json is missing or unreadable"):
+        run(study, "checkpoint", "--restore", two["checkpoint"])
+    assert data_files(study.root) == changed
+    assert not list(study.root.glob(".*.restore-*"))
+    # a restore keeps the mode each file had, and leaves no temporary file behind
+    assert run(study, "checkpoint", "--restore", one["checkpoint"]) == 0
+    assert stat.S_IMODE((study.root / "extracts.jsonl").stat().st_mode) == 0o600
+    assert not list(study.root.glob(".*.restore-*"))
+
+
+def test_checkpoint_list_and_restore_refuse_in_sentences(study: ta.Analysis, home: Path, monkeypatch, capsys):
+    capsys.readouterr()
+    assert run(study, "checkpoint", "--list") == 0
+    assert "no checkpoints of this folder yet" in capsys.readouterr().out
+    assert run(study, "checkpoint", "--list", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == {"checkpoints": []}
+    with pytest.raises(SystemExit, match="there is no checkpoint 2020-01-01T00-00-00 for this folder; it has none yet"):
+        run(study, "checkpoint", "--restore", "2020-01-01T00-00-00")
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    run(study, "checkpoint", "--why", "one")
+    exec_op(study, {"op": "new-theme", "args": {"name": "A claim"}})
+    run(study, "checkpoint", "--why", "two")
+    capsys.readouterr()
+    run(study, "checkpoint", "--list", "--json")
+    listed = json.loads(capsys.readouterr().out)["checkpoints"]
+    assert [c["why"] for c in listed] == ["two", "one"]
+    assert [c["counts"] for c in listed] == [{"extracts": 1, "codes": 3, "themes": 1}, {"extracts": 1, "codes": 3, "themes": 0}]
+    run(study, "checkpoint", "--list")
+    text = capsys.readouterr().out
+    assert text.index("two") < text.index("one") and f"checkpoint --restore {listed[0]['stamp']}" in text
+    with pytest.raises(SystemExit, match=f"there is no checkpoint nonsense for this folder \\(the newest is {listed[0]['stamp']}\\)"):
+        run(study, "checkpoint", "--restore", "nonsense")
+    # a damaged checkpoint is refused before anything in the folder changes
+    before = data_files(study.root)
+    (ta.checkpoint_folder(study) / listed[1]["stamp"] / "codebook.yaml").write_text("tampered", encoding="utf-8")
+    with pytest.raises(SystemExit, match="damaged: codebook.yaml does not match"):
+        run(study, "checkpoint", "--restore", listed[1]["stamp"])
+    assert data_files(study.root) == before and [o["op"] for o in applied_log(study)] == ["new-theme"]
+    assert len(ta.list_checkpoints(study)) == 2           # and no checkpoint of the present was taken for it
+    # listing copies nothing, so it does not wait for a pass to finish
+    monkeypatch.setattr(ta, "DAEMON_LOCK_WAIT_SECONDS", 0.2)
+    held = ta.apply_lock(ta.Analysis(study.root))
+    try:
+        assert run(study, "checkpoint", "--list", "--json") == 0
+        with pytest.raises(SystemExit, match="held by another `apply`"):
+            run(study, "checkpoint")
+    finally:
+        held.unlink()
+
+
+def test_the_workbench_overrides_are_read_at_call_time(study: ta.Analysis, tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("TA_WORKBENCH_HOME", raising=False)
+    monkeypatch.delenv("TA_WORKBENCH_PIDFILE", raising=False)
+    assert ta.workbench_home() == Path.home() / ".ta-workbench"
+    assert ta.workbench_pidfile() == Path("/tmp/ta-workbench.json")
+    monkeypatch.setenv("TA_WORKBENCH_HOME", str(tmp_path / "h"))
+    monkeypatch.setenv("TA_WORKBENCH_PIDFILE", str(tmp_path / "pid.json"))
+    assert ta.workbench_home() == tmp_path / "h" and ta.workbench_pidfile() == tmp_path / "pid.json"
+    (tmp_path / "pid.json").write_text(json.dumps({"port": 54321, "pid": 1, "startedAt": "x"}), encoding="utf-8")
+    assert ta.daemon_port() == 54321 and ta.workbench_origin_running() == "http://localhost:54321"
+    assert run(study, "checkpoint") == 0
+    assert [p.parent.name for p in (tmp_path / "h" / "checkpoints").glob("*/*")] == [ta.checkpoint_folder(study).name]
+
+
+def test_writing_commands_wait_ten_seconds_and_the_daemons_twenty(study: ta.Analysis, home: Path, monkeypatch):
+    waits: list[tuple[str, float]] = []
+    real = ta.apply_lock
+
+    def spy(an, timeout=1.0):
+        waits.append(timeout)
+        return real(an, timeout=timeout)
+
+    monkeypatch.setattr(ta, "apply_lock", spy)
+    run(study, "extract", "T-01", "9", "--codes", "control")
+    exec_op(study, {"op": "set-kind", "target": "E-0001", "args": {"kind": "did"}})
+    proposal = ta.append_inbox(ta.Analysis(study.root), {"op": "highlight", "target": "E-0001", "args": {"reason": "x"}, "by": "agent"})
+    run(study, "accept", proposal["id"])
+    run(study, "checkpoint")
+    run(study, "changes", "--ack")
+    assert waits == [10.0, 20.0, 20.0, 20.0, 10.0]
+    other = ta.append_inbox(ta.Analysis(study.root), {"op": "drop", "target": "E-0001", "by": "agent"})
+    run(study, "checkpoint", "--list")
+    run(study, "reject", other["id"])                     # the inbox lock only
+    assert len(waits) == 5
+
+
+# ---- `share`: against a stub of the daemon's share routes, never the real daemon, never ngrok ----
+def _json_server(handle):
+    """A tiny local HTTP server on a kernel-assigned port. `handle(method, path, headers, body)`
+    returns (status, json body)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _any(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n)) if n else None
+            status, out = handle(self.command, self.path, self.headers, body)
+            raw = json.dumps(out).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        do_GET = do_POST = do_PATCH = do_DELETE = _any
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+@pytest.fixture
+def daemon(home: Path, monkeypatch):
+    """A stand-in for the workbench daemon: records every request and answers the share routes
+    with the documented shapes. `share` finds it through the test's own pidfile; starting the
+    real daemon is replaced, and ngrok discovery asks no port at all."""
+    state: dict = {"requests": [], "launched": [], "share": {"active": False, "host": "Remembered"}}
+
+    def view(sh: dict) -> dict:
+        if not sh.get("active"):
+            return {"active": False, "host": sh.get("host")}
+        return {"active": True, "dir": sh["dir"], "host": sh.get("host"), "token": sh["token"], "url": sh.get("url"),
+                "link": f"{sh['url']}/join/{sh['token']}" if sh.get("url") else None, "frames": sh.get("frames", True),
+                "started_at": "2026-12-07T09:41:03", "ngrok_pid": sh.get("ngrok_pid"),
+                "people": [{"name": sh.get("host"), "role": "host", "online": True}, {"name": "Maya", "role": "guest", "online": False}],
+                "usage": {"month": "2026-12", "requests": 1234, "bytes": 5 * 1048576, "limits": {"requests": 20000, "bytes": 1073741824}}}
+
+    def handle(method, path, headers, body):
+        state["requests"].append({"method": method, "path": path, "origin": headers.get("Origin"),
+                                  "host": headers.get("Host"), "body": body})
+        if path != "/api/share":
+            return 404, {"error": "not found"}
+        sh = state["share"]
+        if method == "GET":
+            return 200, view(sh)
+        if method == "POST":
+            if sh.get("active") and sh["dir"] != body["analysis"]:
+                return 409, {"error": f"{sh['dir']} is shared"}
+            if not sh.get("active") or body.get("rotate"):
+                sh["token"] = ("r" if body.get("rotate") else "t") * 32
+            sh.update({"active": True, "dir": body["analysis"]}, **{k: body[k] for k in ("host", "frames") if k in body})
+            return 200, view(sh)
+        if method == "PATCH":
+            sh.update({k: body[k] for k in ("url", "ngrok_pid", "frames") if k in body})
+            return 200, view(sh)
+        if not sh.get("active"):                       # as the daemon answers a stop with no share open
+            return 200, {"stopped": False, "ngrok_pid": None, "checkpoint": None}
+        out = {"stopped": True, "ngrok_pid": sh.get("ngrok_pid"), "checkpoint": "2026-12-07T10-00-00"}
+        state["share"] = {"active": False, "host": sh.get("host")}
+        return 200, out
+
+    srv = _json_server(handle)
+    state["port"] = srv.server_address[1]
+    Path(os.environ["TA_WORKBENCH_PIDFILE"]).write_text(json.dumps({"port": state["port"], "pid": os.getpid()}), encoding="utf-8")
+    monkeypatch.setattr(ta, "launch_daemon", lambda an: state["launched"].append(str(an.root)) or (0, "", ""))
+    monkeypatch.setattr(ta, "NGROK_API_PORTS", ())
+    yield state
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_share_opens_the_session_and_prints_the_one_link(study: ta.Analysis, daemon: dict, capsys):
+    capsys.readouterr()
+    assert run(study, "share", "--as", "Joseph", "--url", "https://example.trycloudflare.com/") == 0
+    out = capsys.readouterr().out
+    reqs = daemon["requests"]
+    assert [(r["method"], r["path"]) for r in reqs] == [("GET", "/api/share"), ("POST", "/api/share"), ("PATCH", "/api/share")]
+    assert all(r["origin"] == "http://localhost" and r["host"] == f"127.0.0.1:{daemon['port']}" for r in reqs)
+    real = os.path.realpath(study.root)
+    assert reqs[1]["body"] == {"analysis": real, "host": "Joseph", "frames": True}
+    assert reqs[2]["body"] == {"url": "https://example.trycloudflare.com"}       # no ngrok_pid: none was started
+    assert daemon["launched"] == [str(study.root)]
+    link = f"https://example.trycloudflare.com/join/{'t' * 32}"
+    assert f"The link, for everyone:   {link}" in out
+    assert f"You stay on:              http://localhost:{daemon['port']}/?analysis=" in out
+    assert "Visit Site" not in out                        # not ngrok: no interstitial to warn about
+    assert "as this daemon counted it: 1,234 of 20,000 requests, 5 MB of 1,024 MB." in out
+    cps = ta.list_checkpoints(study)
+    assert len(cps) == 1 and cps[0]["meta"]["why"] == "share start" and f"Checkpoint taken: {cps[0]['stamp']}" in out
+    assert f"uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d {study.root.resolve()} share --stop" in out
+    assert "git -C" not in out                            # no repository here, and that is not an error
+    # again, with no flags: the same link, the host the daemon remembers, frames left alone, the url kept
+    daemon["requests"].clear()
+    assert run(study, "share") == 0
+    out = capsys.readouterr().out
+    assert [r["method"] for r in daemon["requests"]] == ["GET", "POST"]
+    assert daemon["requests"][1]["body"] == {"analysis": real, "host": "Joseph"}
+    assert link in out and "Checkpoint: nothing changed since" in out
+    # frames off and a new link
+    daemon["requests"].clear()
+    assert run(study, "share", "--no-frames", "--new-link") == 0
+    out = capsys.readouterr().out
+    assert daemon["requests"][1]["body"] == {"analysis": real, "host": "Joseph", "frames": False, "rotate": True}
+    assert f"https://example.trycloudflare.com/join/{'r' * 32}" in out and "kept from guests" in out
+    # --json prints the daemon's share object and nothing else
+    assert run(study, "share", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["link"] == f"https://example.trycloudflare.com/join/{'r' * 32}"
+
+
+def test_share_names_the_host_and_shares_one_folder_at_a_time(study: ta.Analysis, daemon: dict, monkeypatch, capsys):
+    assert run(study, "share", "--url", "https://x.example") == 0
+    assert daemon["requests"][1]["body"]["host"] == "Remembered"             # the name the daemon remembers
+    daemon["share"] = {"active": False, "host": None}
+    monkeypatch.setattr(ta, "_git", lambda an, *a: (0, "Joseph Chee Chang\n") if a[:2] == ("config", "user.name") else (128, ""))
+    assert run(study, "share", "--url", "https://x.example") == 0
+    assert daemon["requests"][-2]["body"]["host"] == "Joseph"                  # else git's first name
+    daemon["share"] = {"active": False, "host": None}
+    monkeypatch.setattr(ta, "_git", lambda an, *a: (1, ""))
+    assert run(study, "share", "--url", "https://x.example") == 0
+    assert daemon["requests"][-2]["body"]["host"] == "Host"                    # else Host
+    with pytest.raises(SystemExit, match="--as takes your name"):
+        run(study, "share", "--as", "   ")
+    with pytest.raises(SystemExit, match="--url takes the tunnel's public address only"):
+        run(study, "share", "--url", "https://x.example/join/abc")
+    # a query, a fragment or a user@ would end up in front of /join/<token> in the link people open
+    for bad in ("https://x.example?next=1", "https://x.example#top", "https://someone@x.example", "https://x.example/?a=b"):
+        with pytest.raises(SystemExit, match="--url takes the tunnel's public address only"):
+            run(study, "share", "--url", bad)
+    # another folder is shared: refused before anything is posted, with the command that stops it
+    daemon["share"] = {"active": True, "dir": "/elsewhere/analysis", "host": "Joseph", "token": "t" * 32}
+    daemon["requests"].clear()
+    with pytest.raises(SystemExit, match="/elsewhere/analysis is being shared now; one share session at a time") as e:
+        run(study, "share", "--url", "https://x.example")
+    assert "-d /elsewhere/analysis share --stop" in str(e.value)
+    assert [r["method"] for r in daemon["requests"]] == ["GET"]
+
+
+def test_share_without_a_tunnel_leaves_the_session_open_and_says_how_to_add_one(study: ta.Analysis, daemon: dict, capsys):
+    capsys.readouterr()
+    assert run(study, "share", "--as", "Joseph") == 0
+    out = capsys.readouterr().out
+    assert [r["method"] for r in daemon["requests"]] == ["GET", "POST"]
+    assert "No tunnel yet" in out and "share --url 'https://<the tunnel address>'" in out
+    assert "The link, for everyone" not in out
+
+
+def test_share_finds_an_ngrok_tunnel_to_the_daemons_port(study: ta.Analysis, daemon: dict, monkeypatch, capsys):
+    port = daemon["port"]
+    tunnels = {"tunnels": [
+        {"public_url": "http://plain.ngrok-free.app", "config": {"addr": f"http://localhost:{port}"}},
+        {"public_url": "https://other.ngrok-free.app", "config": {"addr": "http://localhost:3000"}},
+        {"public_url": "https://abc.ngrok-free.app", "config": {"addr": f"http://localhost:{port}"}},
+    ]}
+    api = _json_server(lambda m, p, h, b: (200, tunnels) if p == "/api/tunnels" else (404, {}))
+    try:
+        api_port = api.server_address[1]
+        assert ta.find_ngrok_tunnel(port, api_ports=[1, api_port]) == "https://abc.ngrok-free.app"   # port 1: nobody
+        assert ta.find_ngrok_tunnel(int(str(port)[:-1]), api_ports=[api_port]) is None              # :4782 is not :47821
+        assert ta.find_ngrok_tunnel(port, api_ports=[]) is None
+        monkeypatch.setattr(ta, "NGROK_API_PORTS", (api_port,))
+        capsys.readouterr()
+        assert run(study, "share", "--as", "Joseph") == 0
+        out = capsys.readouterr().out
+        assert daemon["requests"][-1]["body"] == {"url": "https://abc.ngrok-free.app"}               # found, not started
+        assert f"https://abc.ngrok-free.app/join/{'t' * 32}" in out and "click Visit Site, once" in out
+    finally:
+        api.shutdown()
+        api.server_close()
+
+
+def test_share_status_and_stop(study: ta.Analysis, daemon: dict, capsys):
+    run(study, "share", "--as", "Joseph", "--url", "https://abc.ngrok-free.app")
+    capsys.readouterr()
+    assert run(study, "share", "--status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["active"] is True and status["link"] == f"https://abc.ngrok-free.app/join/{'t' * 32}" and status["people"][1]["name"] == "Maya"
+    assert run(study, "share", "--status") == 0
+    out = capsys.readouterr().out
+    assert status["link"] in out and re.search(r"Joseph\s+host\s+online", out) and re.search(r"Maya\s+guest\s+away", out)
+    assert "1,234 of 20,000 requests" in out
+    # stop: a pid that is not ngrok (this very process) is left alone
+    daemon["share"]["ngrok_pid"] = os.getpid()
+    assert run(study, "share", "--stop") == 0
+    out = capsys.readouterr().out
+    last = daemon["requests"][-1]
+    assert (last["method"], last["path"], last["origin"]) == ("DELETE", "/api/share", "http://localhost")
+    assert "Stopped sharing" in out and "Last checkpoint: 2026-12-07T10-00-00." in out
+    assert f"pid {os.getpid()} is no longer ngrok; left it alone." in out
+    assert run(study, "share", "--status") == 0
+    assert "Not sharing." in capsys.readouterr().out
+    # stopping again: the daemon is up but nothing is shared
+    assert run(study, "share", "--stop") == 0
+    assert capsys.readouterr().out.strip() == "Nothing to stop: no share session is open."
+    assert run(study, "share", "--stop", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == {"stopped": False, "ngrok_pid": None, "checkpoint": None, "ngrok_stopped": None}
+    run(study, "share", "--url", "https://abc.ngrok-free.app")
+    capsys.readouterr()
+    assert run(study, "share", "--stop", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == {"stopped": True, "ngrok_pid": None, "checkpoint": "2026-12-07T10-00-00", "ngrok_stopped": None}
+
+
+def test_share_stop_whose_answer_is_lost_still_ends_the_tunnel(study: ta.Analysis, daemon: dict, monkeypatch, capsys):
+    import http.client
+
+    run(study, "share", "--as", "Joseph", "--url", "https://abc.ngrok-free.app")
+    daemon["share"]["ngrok_pid"] = 4242
+    stopped: list = []
+    monkeypatch.setattr(ta, "stop_ngrok", lambda pid: stopped.append(pid) or "stopped")
+    real = ta.local_json
+    # the answer cut off part way, and a 200 that is not the daemon's answer to a stop
+    for answer in (http.client.IncompleteRead(b'{"stopped": tr'), (200, {"error": "<html>bad gateway"})):
+        def fake(port, method, path, *a, _answer=answer, **k):
+            if method != "DELETE":
+                return real(port, method, path, *a, **k)
+            if isinstance(_answer, Exception):
+                raise _answer
+            return _answer
+        monkeypatch.setattr(ta, "local_json", fake)
+        capsys.readouterr()
+        assert run(study, "share", "--stop") == 1
+        err = capsys.readouterr().err
+        assert "did not answer the stop" in err and "share --status" in err and "ngrok (pid 4242): stopped." in err
+    assert stopped == [4242, 4242]
+
+
+def test_share_stop_says_when_the_old_session_is_still_on_disk(study: ta.Analysis, daemon: dict, monkeypatch, capsys):
+    real = ta.local_json
+    extra: dict = {}
+
+    def fake(port, method, path, *a, **k):
+        status, out = real(port, method, path, *a, **k)
+        return (status, {**out, **extra}) if method == "DELETE" else (status, out)
+    monkeypatch.setattr(ta, "local_json", fake)
+    # the stop could not be written, but the saved session was removed: closed for good, a warning
+    run(study, "share", "--as", "Joseph", "--url", "https://abc.ngrok-free.app")
+    extra.update({"unsaved": "ENOSPC: no space left on device"})
+    capsys.readouterr()
+    assert run(study, "share", "--stop") == 0
+    io = capsys.readouterr()
+    assert "Stopped sharing" in io.out and "its saved copy was removed, so it cannot resume" in io.out
+    # it could not be removed either: the command fails, and names the file to delete
+    run(study, "share", "--url", "https://abc.ngrok-free.app")
+    extra.update({"unsaved": "EROFS: read-only file system", "resumable": "/home/someone/.ta-workbench/share.json"})
+    capsys.readouterr()
+    assert run(study, "share", "--stop") == 1
+    io = capsys.readouterr()
+    assert "Stopped sharing" in io.out and "cannot resume" not in io.out
+    assert "would open it with the old link" in io.err and "/home/someone/.ta-workbench/share.json" in io.err
+    run(study, "share", "--url", "https://abc.ngrok-free.app")
+    capsys.readouterr()
+    assert run(study, "share", "--stop", "--json") == 1
+    assert json.loads(capsys.readouterr().out)["resumable"] == "/home/someone/.ta-workbench/share.json"
+
+
+def test_a_new_link_the_disk_did_not_take_is_said(study: ta.Analysis, daemon: dict, monkeypatch, capsys):
+    run(study, "share", "--as", "Joseph", "--url", "https://x.example")
+    real = ta.local_json
+
+    def fake(port, method, path, *a, **k):
+        status, out = real(port, method, path, *a, **k)
+        return (status, {**out, "unsaved": "ENOSPC: no space left on device"}) if method == "POST" else (status, out)
+    monkeypatch.setattr(ta, "local_json", fake)
+    capsys.readouterr()
+    assert run(study, "share", "--new-link") == 0
+    out = capsys.readouterr().out
+    assert "could not record the new link on disk (ENOSPC" in out and "a daemon started again will have no share open" in out
+    assert f"/join/{'r' * 32}" in out                       # the new link is given all the same
+
+
+def test_a_checkpoint_that_cannot_be_written_does_not_stop_a_share(study: ta.Analysis, daemon: dict, monkeypatch, capsys):
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(ta, "take_checkpoint", full)
+    capsys.readouterr()
+    assert run(study, "share", "--as", "Joseph", "--url", "https://x.example", "--json") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["active"] is True and out["checkpoint"] is None and "No space left on device" in out["checkpoint_error"]
+    assert not (study.root / ".apply.lock").exists()             # the lock taken for the checkpoint was let go
+    assert run(study, "share") == 0
+    assert "No checkpoint was taken (" in capsys.readouterr().out
+
+
+def test_share_status_and_stop_without_a_daemon_are_one_line(study: ta.Analysis, home: Path, capsys):
+    Path(os.environ["TA_WORKBENCH_PIDFILE"]).write_text(json.dumps({"port": 1}), encoding="utf-8")   # nothing listens on 1
+    capsys.readouterr()
+    assert run(study, "share", "--status") == 0
+    assert capsys.readouterr().out.strip() == "Not sharing: the workbench daemon is not running."
+    assert run(study, "share", "--status", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == {"active": False, "running": False}
+    Path(os.environ["TA_WORKBENCH_PIDFILE"]).unlink()
+    assert run(study, "share", "--stop") == 0
+    assert capsys.readouterr().out.strip() == "Nothing to stop: the workbench daemon is not running."
+
+
+def test_a_sharing_daemon_is_found_without_its_pidfile(study: ta.Analysis, home: Path, daemon: dict, monkeypatch, capsys):
+    """The pidfile lives in /tmp and can go while the daemon runs (2026-12-07: two daemons from
+    before shared sessions were stopped mid-session and took the file with them). With a tunnel
+    open, `share --status` and `share --stop` must still reach the daemon: the open share's own
+    record names its port."""
+    stopped = []
+    monkeypatch.setattr(ta, "stop_ngrok", lambda pid: stopped.append(pid) or "stopped")
+    assert run(study, "share", "--as", "Joseph", "--url", "https://x.example") == 0
+    daemon["share"]["ngrok_pid"] = 4242
+    record = home / "share.json"
+    home.mkdir(parents=True, exist_ok=True)
+    saved = {"active": True, "port": daemon["port"], "started_at": "2026-12-07T09:41:03"}
+    record.write_text(json.dumps(saved), encoding="utf-8")
+    pidfile = Path(os.environ["TA_WORKBENCH_PIDFILE"])
+    pidfile.unlink()
+    capsys.readouterr()
+
+    assert ta.daemon_port() == daemon["port"]
+    assert run(study, "share", "--status") == 0
+    out = capsys.readouterr().out
+    assert out.startswith("Sharing ") and "https://x.example/join/" in out and "Maya" in out
+    assert not pidfile.exists()                                  # asking wrote nothing
+
+    # the record has to be this daemon's, with this share open: anything else is "not running"
+    for other in ({**saved, "started_at": "2026-12-01T08:00:00"},       # another share was on that port
+                  {**saved, "active": False},
+                  {**saved, "port": True}, {**saved, "port": "4711"}, {**saved, "port": 0}, {**saved, "port": 1},
+                  [saved]):
+        record.write_text(json.dumps(other), encoding="utf-8")
+        assert ta.daemon_port() is None, other
+    record.write_text("{not json", encoding="utf-8")
+    assert ta.daemon_port() is None
+    record.unlink()
+    assert ta.daemon_port() is None
+    assert run(study, "share", "--status") == 0
+    assert capsys.readouterr().out.strip() == "Not sharing: the workbench daemon is not running."
+
+    # and the stop reaches it: the link dies and the tunnel is ended
+    record.write_text(json.dumps(saved), encoding="utf-8")
+    assert run(study, "share", "--stop") == 0
+    assert capsys.readouterr().out.startswith("Stopped sharing.")
+    assert stopped == [4242]
+    assert daemon["share"]["active"] is False
+    # the pidfile wins when it is there: the record is only for when it has gone
+    pidfile.write_text(json.dumps({"port": 1}), encoding="utf-8")
+    record.write_text(json.dumps(saved), encoding="utf-8")
+    assert ta.daemon_port() == 1
+
+
+def test_share_stop_lets_the_goodbye_reach_a_connected_guest_before_ending_the_tunnel(study: ta.Analysis, daemon: dict, monkeypatch, capsys):
+    """The daemon tells each guest's tab the session has ended through the tunnel. ngrok stopped in
+    the same instant can take that message with it (2026-12-07, the first live session), so the
+    stop waits a moment first, and only when someone is there to hear it."""
+    import time as _time
+
+    order: list = []
+    monkeypatch.setattr(_time, "sleep", lambda s: order.append(("sleep", s)))
+    monkeypatch.setattr(ta, "stop_ngrok", lambda pid: order.append(("ngrok", pid)) or "stopped")
+
+    def share_with(people):
+        assert run(study, "share", "--as", "Joseph", "--url", "https://x.example") == 0
+        daemon["share"]["ngrok_pid"] = 4242
+        monkeypatch.setattr(ta, "local_json", _with_people(ta.local_json, people))
+        order.clear()
+
+    def _with_people(real, people):
+        real = getattr(real, "_real", real)
+
+        def call(port, method, path, *a, **k):
+            status, out = real(port, method, path, *a, **k)
+            if method == "GET" and path == "/api/share" and isinstance(out, dict) and out.get("active"):
+                out = {**out, **({"people": people} if people is not None else {})}
+                if people is None:
+                    out.pop("people", None)
+            return status, out
+
+        call._real = real
+        return call
+
+    host = {"name": "Joseph", "role": "host", "online": True}
+    share_with([host, {"name": "Maya", "role": "guest", "online": True}])
+    assert run(study, "share", "--stop") == 0
+    assert order == [("sleep", ta.SHARE_STOP_GRACE_SECONDS), ("ngrok", 4242)]      # the wait, then the tunnel
+
+    share_with([host, {"name": "Maya", "role": "guest", "online": False}])          # nobody to hear it
+    assert run(study, "share", "--stop") == 0
+    assert order == [("ngrok", 4242)]
+
+    share_with(None)                                                                # the daemon did not say: wait
+    assert run(study, "share", "--stop") == 0
+    assert order == [("sleep", ta.SHARE_STOP_GRACE_SECONDS), ("ngrok", 4242)]
+    assert ta._guest_connected(None) is True and ta._guest_connected({"people": [host]}) is False
+
+
+def test_share_reminds_about_uncommitted_files_only_inside_a_repository(study: ta.Analysis, daemon: dict, monkeypatch, capsys):
+    assert ta.git_unsaved(study) is None                   # a folder in no repository: nothing to say, no error
+    monkeypatch.setattr(ta, "_git", lambda an, *a: (0, "?? analysis/\n M codebook.yaml\n?? .apply.lock\n") if a[0] == "status" else (1, ""))
+    capsys.readouterr()
+    assert run(study, "share", "--as", "Joseph", "--url", "https://x.example") == 0
+    out = capsys.readouterr().out
+    real = os.path.realpath(study.root)
+    assert "has 2 uncommitted or untracked path(s) in its git repository" in out
+    assert f"git -C {real} add ." in out and f'git -C {real} commit -m "analysis before the shared session" -- .' in out
+
+
+def test_share_runs_the_preflight_first(study: ta.Analysis, daemon: dict, capsys):
+    (study.root / "inbox.jsonl").write_text("{not json\n", encoding="utf-8")
+    capsys.readouterr()
+    assert run(study, "share", "--url", "https://x.example") == 1
+    assert "share: 1 error(s)" in capsys.readouterr().out and daemon["requests"] == [] and daemon["launched"] == []
+    assert run(study, "share", "--url", "https://x.example", "--force") == 0
+
+
+def test_ngrok_is_never_started_with_the_switch_on_and_never_rewrites_host(home: Path, monkeypatch):
+    import shutil as _shutil
+    spawned = []
+    monkeypatch.setattr(_shutil, "which", lambda name: "/fake/bin/ngrok" if name == "ngrok" else None)
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: spawned.append((argv, kw)) or "proc")
+    assert ta.start_ngrok(47821) is None and spawned == []          # TA_WORKBENCH_NO_NGROK=1 (the home fixture)
+    # what it would run, recorded by the stand-in for Popen above, so nothing is started here either
+    monkeypatch.delenv("TA_WORKBENCH_NO_NGROK")
+    assert ta.start_ngrok(47821) == "proc"
+    argv, kw = spawned[0]
+    assert argv == ["/fake/bin/ngrok", "http", "47821", "--log", "stdout", "--log-format", "json"]
+    assert kw["start_new_session"] is True and not any("host-header" in a for a in argv)
+
+
+def test_stop_ngrok_kills_only_a_process_that_is_ngrok(monkeypatch):
+    assert ta.stop_ngrok(os.getpid()) == "not-ngrok"                 # this test's own process survives
+    assert ta.stop_ngrok(2_147_483_646) == "gone"
+    assert ta.stop_ngrok(None) == "gone"
+    killed = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, stdout="/opt/homebrew/bin/ngrok\n", stderr=""))
+    monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    assert ta.stop_ngrok(4242) == "stopped" and killed == [(4242, __import__("signal").SIGTERM)]

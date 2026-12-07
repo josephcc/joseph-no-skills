@@ -39,6 +39,8 @@ code, .wb-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .wb-error { color: var(--asta-error); }
 .wb-muted { color: var(--muted); font-size: 0.82rem; }
 .wb-warn { color: #8a5b00; background: #fff5dd; border-left: 3px solid var(--asta-amber); padding: 0.4rem 0.7rem; border-radius: 6px; font-size: 0.85rem; }
+/* the page cannot reach the daemon: under the header, across the page, until it can again */
+.wb-lost { margin: 0.5rem 1rem 0; }
 .wb-warn-inline { color: #8a5b00; font-weight: 600; font-size: 0.75rem; margin-left: 0.3rem; }
 .wb-warn-row td { background: #fff5dd; }
 
@@ -711,3 +713,41 @@ kbd { background: var(--asta-cream); border: 1px solid var(--border); border-bot
 .wb-help:hover { background: var(--asta-cream); border-color: var(--asta-teal-40); }
 .wb-help-inner p { font-size: 0.86rem; line-height: 1.5; }
 .wb-help-foot { margin: 0.6rem 0 0; text-align: right; }
+
+/* ---- a shared session (plans/2026-12-07-shared-session.plan.md §4.2–4.5) ---- */
+/* What stands in front of the workbench on a shared link: the name box, and the one-sentence
+   screens for a link that no longer works and a session that has ended. */
+.wb-gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2rem; }
+.wb-gate-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.1rem 1.3rem; width: 380px; max-width: 92vw; display: flex; flex-direction: column; gap: 0.5rem; }
+.wb-gate-box > label { font-weight: 600; color: var(--asta-dark-teal); }
+.wb-gate-box .wb-row { align-items: stretch; }
+.wb-gate-input { flex: 1; font-size: 0.95rem; padding: 0.35rem 0.5rem; }
+.wb-gate-error { margin: 0; font-size: 0.82rem; }
+.wb-gate-box .wb-muted { margin: 0; }
+.wb-gate-msg { margin: 0; font-size: 1rem; color: var(--asta-dark-teal); text-align: center; }
+/* A name is shown as its owner typed it: the labels around it are capitalised or upper-cased for
+   `user` and `agent`, and that must not turn "de Vries" into "De Vries". */
+.wb-name { text-transform: none; }
+/* The roster: one chip per person, the host first, a dot for whoever is here now. */
+.wb-people { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.wb-person { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.72rem; color: var(--asta-teal-20); border: 1px solid var(--asta-teal); border-radius: 999px; padding: 0.02rem 0.45rem; white-space: nowrap; }
+.wb-person-me { border-color: var(--asta-teal-60); color: var(--asta-cream); }
+.wb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--asta-gray-60); flex: none; }
+.wb-dot-on { background: var(--asta-green); }
+/* The host's tunnel meter: quiet until a limit comes near. */
+.wb-usage { font-size: 0.7rem; color: var(--asta-teal-40); white-space: nowrap; cursor: help; }
+.wb-usage-warn { color: #ffd24d; font-weight: 700; }
+.wb-usage-high { color: #ff8a89; font-weight: 700; }
+/* Someone else's change, bottom left, apart from the toast so it never covers the reason one of
+   your own gestures was refused. */
+.wb-others { position: fixed; left: 1rem; bottom: 1rem; z-index: 58; display: flex; flex-direction: column; gap: 0.3rem; max-width: min(380px, 40vw); pointer-events: none; }
+.wb-other { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--asta-teal); border-radius: 8px; box-shadow: var(--shadow); padding: 0.3rem 0.6rem; font-size: 0.78rem; overflow-wrap: anywhere; }
+.wb-other b { color: var(--asta-teal); }
+.wb-other-agent { border-left-color: var(--asta-amber); }
+.wb-other-agent b { color: #8a5b00; }
+/* A guest's transcript keeps the line number but not the link to an editor that is not theirs. */
+.wb-line-plain { cursor: default; }
+.wb-line-plain:hover { color: var(--asta-teal-40); text-decoration: none; }
+.wb-recent { list-style: none; margin: 0; padding: 0; }
+.wb-recent li { font-size: 0.8rem; border-bottom: 1px solid var(--asta-cream); padding: 0.2rem 0; }
+.wb-recent .wb-op-id { margin-right: 0.15rem; cursor: default; }

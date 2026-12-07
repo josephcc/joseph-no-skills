@@ -26,7 +26,8 @@ export function StudyView({ wb }: { wb: Workbench }) {
       <main className="wb-main">
         <header className="wb-detail-head">
           <h2>{b.study}</h2>
-          <span className="wb-muted">{b.root}</span>
+          {/* Empty on a guest's page, which is never sent a path. */}
+          {b.root ? <span className="wb-muted">{b.root}</span> : null}
         </header>
 
         <section>

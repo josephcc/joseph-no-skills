@@ -4,11 +4,19 @@
 // reviewing the coding of an interview, reviewing the codebook whole, reading coverage,
 // building themes, and picking quotes. They are views here because none of them is a
 // linear document — but the round documents stay, and this links back to them.
+//
+// The same page serves a shared session (plans/2026-12-07-shared-session.plan.md §4.2): it asks the
+// daemon who it is before anything else, and a guest's page has no Agent panel, no editor and no
+// terminal hints, since those are the host's machine. Alone, the host sees what they always saw.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentHandle } from 'webmcp-connector/react';
-import { analysisDir, param } from './api';
-import type { Op } from './types';
+import { analysisDir, getMe, getUsage, onTrouble, param, setFrameTag } from './api';
+import type { Me, Op, Person, Usage } from './types';
 import { useWorkbench } from './store';
+import { GateScreen, NameBox } from './gate';
+import { OthersStack, Roster, UsageChip } from './people';
+import { isSharedFolder, lostContactText, noticesFor, rowKey, unseenFromOthers } from './session';
+import type { Notice } from './session';
 import { PendingDrawer } from './pending';
 import { AgentPanel, CHAT_WIDTH_KEY, HandoffBanner, storedChatWidth, useAgentPage } from './agent-panel';
 import { buildState, handoffForAnalysis, pendingRows, REVIEW_PROMPT } from './agent';
@@ -20,6 +28,7 @@ import { QuotesView } from './views/quotes';
 import { StudyView } from './views/study';
 import { HistoryView } from './views/history';
 import { isThread, targetKind } from './ops';
+import { ThreadViewer } from './threads';
 
 export type ViewName = 'transcript' | 'codebook' | 'coverage' | 'themes' | 'quotes' | 'study' | 'history';
 const VIEWS: { key: ViewName; label: string; phase: string }[] = [
@@ -42,9 +51,162 @@ export interface Nav {
   go: (patch: Partial<Omit<Nav, 'go'>>) => void;
 }
 
+/** Where the page is before the workbench: asking who it is, a link that no longer works, a daemon
+ *  that could not say, a guest who has not typed a name, in, and a session that has ended. */
+type Phase = 'boot' | 'invalid' | 'failed' | 'name' | 'in' | 'ended';
+
+/** How long another person's change stays at the bottom left. */
+const NOTICE_MS = 6000;
+
 export function App() {
   const dir = analysisDir();
-  const wb = useWorkbench(dir);
+
+  // Who this tab is. Nothing else starts until the daemon has said: not the workbench, not the
+  // agent, since a guest's tab must never look for a daemon on its own machine (F-10).
+  const [phase, setPhase] = useState<Phase>('boot');
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [me, setMe] = useState<Me | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const meRef = useRef(me);
+  meRef.current = me;
+  const isHost = me?.role === 'host';
+  // for the thread cards: a guest is offered the bin only on a thread they wrote
+  const viewer = useMemo(() => ({ guest: me?.role === 'guest', name: me?.name ?? null }), [me?.role, me?.name]);
+
+  const adopt = useCallback((m: Me) => {
+    setFrameTag(m.role === 'guest' ? m.share.id : null);
+    setMe(m);
+    setPeople(Array.isArray(m.share?.people) ? m.share.people : []);
+    setUsage(m.role === 'host' ? m.usage ?? null : null);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    getMe()
+      .then((m) => {
+        if (!live) return;
+        // A guest's folder is `shared`, whatever address they came back to: the tunnel's bare
+        // root from the browser's history, or a link someone pasted with a path in it.
+        if (m.role === 'guest' && dir !== 'shared') {
+          window.location.replace('/?analysis=shared');
+          return;
+        }
+        if (!dir) return; // the host, with no folder named: the line below says how to open one
+        adopt(m);
+        setPhase(m.role === 'guest' && !m.name ? 'name' : 'in');
+      })
+      .catch((e: unknown) => {
+        if (!live || !dir) return;
+        const status = (e as { status?: number }).status;
+        if (status === 401 || status === 403) setPhase('invalid');
+        else {
+          setBootError(
+            `The workbench daemon did not say who this is (${(e as Error).message}). A daemon started before this version of the ` +
+              'page answers this way: stop it and open the workbench again.',
+          );
+          setPhase('failed');
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [dir, adopt]);
+
+  // Any call, anywhere, that answers 401 means the session is over; a 403 `name-required` means the
+  // daemon no longer knows this guest's name. Before the first answer, `/api/me`'s own failure decides.
+  useEffect(
+    () =>
+      onTrouble((t) => {
+        const p = phaseRef.current;
+        if (p !== 'in' && p !== 'name') return;
+        if (t === 'gone') setPhase('ended');
+        else if (t === 'name-required' && meRef.current?.role === 'guest') setPhase('name');
+      }),
+    [],
+  );
+
+  // The host's page learns of a share opened or closed after it loaded from the roster's own
+  // events; asking `/api/me` again is local, so it costs the tunnel nothing.
+  const refreshMe = useCallback(() => {
+    getMe()
+      .then((m) => {
+        // A guest's tab that slept through the end of one session and woke inside another (the
+        // tunnel's address is the same, and another tab took the new link, so the cookie is the new
+        // one): everything this tab holds is the old study's, its cached screenshots included.
+        // Start again in the new one.
+        const was = meRef.current;
+        if (was?.role === 'guest' && m.role === 'guest' && was.share.id && m.share.id && was.share.id !== m.share.id) {
+          window.location.replace('/?analysis=shared');
+          return;
+        }
+        adopt(m);
+      })
+      .catch(() => {});
+  }, [adopt]);
+  const wbHooks = useMemo(
+    () => ({
+      // The stream opened again: what was said meanwhile was missed. A host's tab that was asleep
+      // when the share stopped never heard the roster empty; a guest's may be in another session.
+      onOpen: () => refreshMe(),
+      onPeople: (list: Person[]) => {
+        setPeople(list);
+        if (meRef.current?.role === 'host') refreshMe();
+      },
+      onGone: () => {
+        if (meRef.current?.role === 'guest') setPhase('ended');
+        else refreshMe();
+      },
+    }),
+    [refreshMe],
+  );
+  const wb = useWorkbench(phase === 'in' ? dir : null, wbHooks);
+
+  // The tunnel meter, while a share is open: once a minute, from the daemon's own count.
+  const sharing = !!me?.share?.active;
+  useEffect(() => {
+    if (!isHost || !sharing || phase !== 'in') return;
+    const timer = window.setInterval(() => {
+      getUsage()
+        .then(setUsage)
+        .catch(() => {});
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [isHost, sharing, phase]);
+
+  // Someone else's change, named at the bottom left. "Seen" starts as the rows of the first
+  // bundle, so nothing fires on load; after that, every sync's rows that were not in the list
+  // before and are not this person's own. Three at most, six seconds each.
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const seen = useRef<Set<string> | null>(null);
+  const noticeTimers = useRef(new Set<number>());
+  const recent = wb.bundle?.recent_applied;
+  useEffect(() => {
+    if (!recent) return;
+    const keys = new Set(recent.map(rowKey));
+    if (seen.current === null) {
+      seen.current = keys;
+      return;
+    }
+    const fresh = unseenFromOthers(recent, seen.current, meRef.current?.name ?? null);
+    seen.current = keys;
+    if (!fresh.length) return;
+    const items = noticesFor(fresh);
+    setNotices((prev) => [...prev, ...items].slice(-3));
+    for (const it of items) {
+      const id = window.setTimeout(() => {
+        noticeTimers.current.delete(id);
+        setNotices((prev) => prev.filter((n) => n.key !== it.key));
+      }, NOTICE_MS);
+      noticeTimers.current.add(id);
+    }
+  }, [recent]);
+  useEffect(() => {
+    const timers = noticeTimers.current;
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, []);
   const [view, setView] = useState<ViewName>((param('view') as ViewName) ?? 'transcript');
   const [t, setT] = useState<string | null>(param('t'));
   const [e, setE] = useState<string | null>(param('e'));
@@ -86,7 +248,7 @@ export function App() {
     openDrawer: setDrawer,
     pendingRows: () => pendingRows(wb.inbox),
   }), [go, wb.inbox]);
-  const bridge = useAgentPage(dir, latest, agentActions);
+  const bridge = useAgentPage(dir, latest, agentActions, isHost && phase === 'in');
   const handoff = useMemo(() => (bridge && dir ? handoffForAnalysis(bridge.handoffs, dir) : undefined), [bridge, dir]);
   const onHandle = useCallback((h: AgentHandle | undefined) => {
     handleRef.current = h;
@@ -134,7 +296,7 @@ export function App() {
   const pendingCount = wb.pending.filter((o) => !isThread(o)).length;
   const threadCount = wb.pending.filter((o) => o.op === 'comment').length;
   const applyHint = useMemo(
-    () => `uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d ${wb.bundle?.root ?? '<analysis>'} apply --all`,
+    () => `uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d ${wb.bundle?.root || '<analysis>'} apply --all`,
     [wb.bundle?.root],
   );
 
@@ -144,6 +306,19 @@ export function App() {
         No analysis folder. Open the workbench with{' '}
         <code>uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d &lt;analysis&gt; open</code>.
       </div>
+    );
+  if (phase === 'boot') return <div className="wb-loading">Reading the analysis folder…</div>;
+  if (phase === 'invalid') return <GateScreen>This link is not valid any more. Ask the host for the current one.</GateScreen>;
+  if (phase === 'ended') return <GateScreen>The session has ended.</GateScreen>;
+  if (phase === 'failed') return <div className="wb-loading wb-error">{bootError}</div>;
+  if (phase === 'name')
+    return (
+      <NameBox
+        onJoined={(m) => {
+          adopt(m);
+          setPhase('in');
+        }}
+      />
     );
   if (wb.error && !wb.bundle) return <div className="wb-loading wb-error">{wb.error}</div>;
   if (!wb.bundle) return <div className="wb-loading">Reading the analysis folder…</div>;
@@ -200,6 +375,9 @@ export function App() {
 
   // Closing the panel hides it and keeps the thread, so a handoff the panel holds is not waiting.
   const activeHandoff = !!handoff && liveSession === handoff.sessionId;
+  // The roster, while a share is open on this folder: always for a guest, and for the host only on
+  // the folder they shared (they may have others open in other tabs).
+  const showRoster = !!me?.share?.active && (me.role === 'guest' || isSharedFolder(dir, me.share.dir));
 
   return (
     <div className={`wb-app${chatOpen ? ' wb-with-chat' : ''}`} style={{ ['--chat-w' as string]: `${chatWidth}px` }}>
@@ -242,20 +420,29 @@ export function App() {
           </div>
         </div>
         <div className="wb-header-side">
+          {showRoster && <Roster people={people} me={me?.name ?? null} />}
+          {isHost && <UsageChip usage={usage} sharing={sharing} />}
           {threadCount > 0 && <span className="wb-threadcount">{threadCount} thread{threadCount > 1 ? 's' : ''}</span>}
           <button className={`wb-pending ${pendingCount ? 'wb-pending-on' : ''}`} onClick={() => setDrawer((d) => !d)}>
             Pending ({pendingCount})
           </button>
-          <button
-            className={`wb-pending wb-agent ${chatOpen ? 'wb-pending-on' : ''}`}
-            onClick={() => setChatOpen((o) => !o)}
-            title={bridge?.status.state === 'connected' ? 'Your local Claude Code, in this workbench' : `Local Claude: ${bridge?.status.state ?? 'no daemon'}`}
-          >
-            Agent{bridge?.status.state === 'connected' ? '' : ' ·'}
-          </button>
+          {isHost && (
+            <button
+              className={`wb-pending wb-agent ${chatOpen ? 'wb-pending-on' : ''}`}
+              onClick={() => setChatOpen((o) => !o)}
+              title={bridge?.status.state === 'connected' ? 'Your local Claude Code, in this workbench' : `Local Claude: ${bridge?.status.state ?? 'no daemon'}`}
+            >
+              Agent{bridge?.status.state === 'connected' ? '' : ' ·'}
+            </button>
+          )}
         </div>
       </header>
-      {handoff && !activeHandoff && <HandoffBanner handoff={handoff} onOpen={continueHandoff} />}
+      {wb.contact === 'lost' && (
+        <div className="wb-warn wb-lost" role="status">
+          {lostContactText(!isHost)}
+        </div>
+      )}
+      {isHost && handoff && !activeHandoff && <HandoffBanner handoff={handoff} onOpen={continueHandoff} />}
 
       <nav className="wb-nav">
         {VIEWS.map((v) => (
@@ -267,14 +454,17 @@ export function App() {
       </nav>
 
       {wb.toast && <div className="wb-toast">{wb.toast}</div>}
+      <OthersStack notices={notices} />
 
-      {view === 'transcript' && <TranscriptView dir={dir} wb={wb} nav={nav} />}
-      {view === 'codebook' && <CodebookView dir={dir} wb={wb} nav={nav} />}
-      {view === 'coverage' && <CoverageView wb={wb} nav={nav} />}
-      {view === 'themes' && <ThemesView dir={dir} wb={wb} nav={nav} />}
-      {view === 'quotes' && <QuotesView dir={dir} wb={wb} nav={nav} />}
-      {view === 'study' && <StudyView wb={wb} />}
-      {view === 'history' && <HistoryView wb={wb} />}
+      <ThreadViewer.Provider value={viewer}>
+        {view === 'transcript' && <TranscriptView dir={dir} wb={wb} nav={nav} host={isHost} />}
+        {view === 'codebook' && <CodebookView dir={dir} wb={wb} nav={nav} />}
+        {view === 'coverage' && <CoverageView wb={wb} nav={nav} />}
+        {view === 'themes' && <ThemesView dir={dir} wb={wb} nav={nav} />}
+        {view === 'quotes' && <QuotesView dir={dir} wb={wb} nav={nav} />}
+        {view === 'study' && <StudyView wb={wb} />}
+        {view === 'history' && <HistoryView wb={wb} />}
+      </ThreadViewer.Provider>
 
       {drawer && (
         <PendingDrawer
@@ -288,12 +478,12 @@ export function App() {
           onOpen={openOp}
           onResolve={(id) => wb.thread(id, 'resolved')}
           onClose={() => setDrawer(false)}
-          applyHint={applyHint}
-          onAskReview={bridge ? askReview : undefined}
+          applyHint={isHost ? applyHint : undefined}
+          onAskReview={isHost && bridge ? askReview : undefined}
         />
       )}
 
-      {chatMounted && bridge && dir && (
+      {isHost && chatMounted && bridge && dir && (
         <AgentPanel
           bridge={bridge}
           dir={dir}

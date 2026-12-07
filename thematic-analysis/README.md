@@ -295,6 +295,54 @@ feedback is never lost — but the place to say it is the workbench or the round
 
 ---
 
+## Coding together, live
+
+Several people can work in the same workbench at once, on your data, from their own browsers.
+Say *"share the workbench"* or *"start a collaborative session with Maya, Ravi, Ana and Kai"* and
+the agent opens the session and hands you the link, or run it yourself:
+
+```bash
+# open a share session: starts an ngrok tunnel to the daemon and prints one secret link
+uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <study>/analysis share
+
+# who is here, and how much of the month's tunnel allowance is used
+uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <study>/analysis share --status
+
+# end it: the link stops working, every guest tab says so, a last checkpoint is taken
+uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <study>/analysis share --stop
+```
+
+Send the link to the others; there is one link for everyone. Each person types their name on
+first load (after ngrok's one-time "You are about to visit" page), and from then on everything
+they do is signed with it: in the threads, in History's *Recent changes*, and in what the agent
+reads with `changes`. You stay on `localhost`, as always.
+
+`share` starts ngrok for you. The first time on a machine, ngrok needs installing and signing in
+to (a free account is enough): `brew install ngrok`, then `ngrok config add-authtoken <token>`
+with the token from your ngrok dashboard. If `share` prints `No tunnel yet`, it also says why; the
+session is already open, and running `share` again attaches the tunnel to it.
+
+- **Everyone's gestures are decisions**, exactly like yours: a recode, a reworded definition, an
+  accepted proposal takes effect at once, on every screen, within a second or two. Nobody can
+  corrupt the files by clicking at the same moment as you; the script still does one thing at a
+  time. Two people rewording the *same* definition is the one collision to talk through aloud.
+- **Guests see the shared folder and nothing else.** No Agent panel, no "open in editor", no
+  paths on your machine, none of your other studies. They talk to the agent through comment
+  threads; you are the one who hands a pass to it.
+- **There is a way back.** A checkpoint of the data files is taken when you start sharing, every
+  five minutes in which something changed, and when you stop. `checkpoint --list` shows them and
+  `checkpoint --restore <stamp>` puts the folder back, after saving the present.
+- **The session lives on your machine.** If your laptop sleeps or drops off the network, each
+  guest's page says it has lost contact (within a minute), keeps what it was showing, and carries
+  on by itself when you are back. Nothing is lost; changes made meanwhile are refused, not queued.
+- **The free ngrok plan is metered**: 1 GB and 20,000 requests a month. A two-hour session with
+  four guests uses roughly a quarter of each. The header shows the daemon's count while you
+  share; `--no-frames` keeps the screen frames from guests if the month is tight.
+- `--as NAME` sets your own name, `--new-link` replaces the link (everyone rejoins), and
+  `--url https://…` uses a tunnel you started yourself instead of ngrok.
+
+---
+
 ## Running it yourself
 
 You rarely need to, but:

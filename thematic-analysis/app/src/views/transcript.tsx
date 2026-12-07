@@ -24,8 +24,10 @@ type Sel = { turn: Turn; start: number; end: number; text: string };
 /** A new extract the researcher staged: drawn from the operation, not from the data file. */
 type PendingSpan = { id: string; op: string; start: number; end: number; codes: string[]; kind: string };
 
-export function TranscriptView({ dir, wb, nav }: { dir: string; wb: Workbench; nav: Nav }) {
-  const { payload, error } = useTranscript(dir, nav.t, wb.version);
+/** `host`: this is the host's page, so the transcript's own file can be opened in their editor. A
+ *  guest is offered no such thing: it is the host's machine, and the daemon refuses it anyway. */
+export function TranscriptView({ dir, wb, nav, host }: { dir: string; wb: Workbench; nav: Nav; host: boolean }) {
+  const { payload, error } = useTranscript(wb, dir, nav.t);
   const [kinds, setKinds] = useState<Record<Kind, boolean>>({ said: true, did: true, intent: true });
   const [newOnly, setNewOnly] = useState(false);
   const [starOnly, setStarOnly] = useState(false);
@@ -242,7 +244,7 @@ export function TranscriptView({ dir, wb, nav }: { dir: string; wb: Workbench; n
               <b className="wb-reviewed-flag" title="nothing here is waiting on you"> · all reviewed</b>
             ) : null}
             {frames.length > 0 ? (
-              <span className="wb-tool-frames" title={`from ${payload.frames.dir}`}>
+              <span className="wb-tool-frames" title={payload.frames.dir ? `from ${payload.frames.dir}` : undefined}>
                 {' '}· ▣ {frames.length} frames
               </span>
             ) : (
@@ -290,9 +292,11 @@ export function TranscriptView({ dir, wb, nav }: { dir: string; wb: Workbench; n
           >
             {reviewedStaged ? `✓ ${t.id} reviewed` : `Done with ${t.id}`}
           </button>
-          <button className="wb-btn wb-btn-ghost" onClick={() => openInEditor(dir, t.id, 1).catch(() => wb.say('Could not open the editor.'))}>
-            open the file
-          </button>
+          {host && (
+            <button className="wb-btn wb-btn-ghost" onClick={() => openInEditor(dir, t.id, 1).catch(() => wb.say('Could not open the editor.'))}>
+              open the file
+            </button>
+          )}
         </div>
 
         {payload.stats.unlocated.length > 0 && (
@@ -371,13 +375,17 @@ export function TranscriptView({ dir, wb, nav }: { dir: string; wb: Workbench; n
                   )}
                   <span className="wb-who">{turn.participant ?? turn.speaker}</span>
                   {!isParticipant && <span className="wb-role">{turn.role} · context, never data</span>}
-                  <button
-                    className="wb-line"
-                    title="open this line in the editor"
-                    onClick={() => openInEditor(dir, t.id, turn.line).catch(() => wb.say('Could not open the editor.'))}
-                  >
-                    :{turn.line}
-                  </button>
+                  {host ? (
+                    <button
+                      className="wb-line"
+                      title="open this line in the editor"
+                      onClick={() => openInEditor(dir, t.id, turn.line).catch(() => wb.say('Could not open the editor.'))}
+                    >
+                      :{turn.line}
+                    </button>
+                  ) : (
+                    <span className="wb-line wb-line-plain">:{turn.line}</span>
+                  )}
                 </div>
                 <p
                   id={`turn-${turn.index}`}

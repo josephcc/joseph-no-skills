@@ -14,6 +14,7 @@ analysis/
 ├── reviews/          interactive-plan documents, one per negotiation round
 │   ├── *-applied.jsonl   every operation that changed the analysis, with its result — the researcher's at once
 │   │                     (`exec`, from the workbench), the agent's per pass (`apply`) or from the CLI
+│   ├── *-rejected.jsonl  every staged proposal a researcher rejected (`reject`), with who and when
 │   └── annotated/    `annotate` output: each transcript with its coded spans highlighted (a text/PDF fallback
 │                     for a co-author; the workbench's transcript view is the review surface)
 ├── audit/            optional: dated full output of coverage/dupes/verify runs worth keeping
@@ -263,6 +264,23 @@ whoever did it. `ta.py changes` reads the researcher's rows back for the agent's
   There is no free-text operation: a gesture the script cannot perform cannot be staged.
 - `by` is `user` or `agent`. The agent stages its own structural proposals (`ta.py stage`) so a
   merge appears where its evidence is, and the researcher accepts or rejects it with one click.
+- `who` (optional) is *which* researcher: the display name of the person, beside `by: user`. The
+  daemon stamps it from the session (a guest's typed name, or the host's remembered one) on a
+  gesture (`exec`), an acceptance (`accept --who`), a rejection (`reject --who`), a comment or
+  reply, and a restore; the agent's own rows have none. `by` stays the switch the logic reads
+  (`changes` selects `by: user`; an agent's edit clears a review stamp); `who` never changes how
+  an operation is treated, and a doubtful one (not a string, or empty or over 40 characters once
+  shaped as the daemon shapes names: NFKC, control and format characters removed, whitespace
+  collapsed) is dropped, not repaired. Rows from before names existed have no `who` and print as they did
+  (`[user]`); `changes` and `inbox` print the name where there is one.
+- `proposed_who`: on an accepted or rejected row, the name the staged row carried (a person's
+  proposal), moved aside so `who` can name whoever accepted or rejected it. `resolved_who`: beside
+  `resolved_by` on a resolved thread, cleared with it when the thread is reopened.
+- A rejected proposal leaves the inbox for `reviews/<date>-rejected.jsonl`, whole, with `status:
+  rejected`, `rejected_at`, `rejected_by: user` and `who`. Any staged row that is not a thread can
+  be rejected, whoever staged it; a thread is resolved or discarded instead. `reject` checks every
+  id before it changes anything and refuses, in `accept`'s words, an id that is not there, a
+  thread, and a row an `apply` has claimed. The ids there are spent like any other.
 - `status`: `pending` → `applying` (claimed by a running `apply`) → `applied` (archived) or
   `failed` (kept, with `error`, so nothing is lost — fix the cause and apply again). A malformed
   operation fails on its own; it never blocks the rest of the pass. A claim an `apply` died holding
@@ -274,9 +292,10 @@ whoever did it. `ta.py changes` reads the researcher's rows back for the agent's
   id; the researcher resolves it, as in the plan viewer, and `apply` archives resolved threads.
 - An `edit-field` op carries the `old` text it was written against. If the definition moved in the
   meantime, `apply` refuses that one op and says so, instead of overwriting the newer wording.
-- Ids are never reused, so `next_op_id` reads the inbox, every applied log, *and* the raw text of
-  any line that would not parse — a truncated `{"id":"op-0042"…` has still spent that number. The
-  daemon preserves such a line verbatim across its own rewrites for the same reason.
+- Ids are never reused, so `next_op_id` reads the inbox, every applied log, every rejected log,
+  *and* the raw text of any line that would not parse — a truncated `{"id":"op-0042"…` has still
+  spent that number. The daemon preserves such a line verbatim across its own rewrites for the
+  same reason.
 - Every command that rewrites a data file holds `analysis/.apply.lock` for its whole run and
   re-reads the files after taking it (`main` does this once, for every writing command, including
   `init --force` on a folder that already exists). Two writers loading, mutating and saving whole
@@ -302,6 +321,31 @@ changelog says when and why. `reviews/` keeps every negotiation document, so the
 participant's sentence to a published theme is reconstructible: transcript line → extract id →
 code → theme → the review round where the user accepted it.
 
+The bundle the workbench loads carries `recent_applied`: the last 30 applied rows across the
+applied logs, oldest first, in the order they were applied (the order of the logs' lines, not
+of ids: an accepted proposal keeps the id it was staged under), each `{id, at, by, who, op,
+target, result, proposed_by}` (`at` is when it was applied, `result` cut to 200 characters, a
+missing field `null`; archived threads are not changes and are left out). It is what History's
+recent changes and the notice of someone else's change read.
+
+**Checkpoints** are copies of the six files above that exist (`study.yaml`, `codebook.yaml`,
+`extracts.jsonl`, `themes.yaml`, `inbox.jsonl`, `memos.md`), kept outside the analysis folder
+so two dozen copies a session never land in its repository:
+`~/.ta-workbench/checkpoints/<folder>-<8 hex of the folder's real path>/<YYYY-MM-DDTHH-MM-SS>/`
+(`$TA_WORKBENCH_HOME` moves the home), each with a `meta.json` of `{root, at, why, files: {name:
+{size, sha1}}, counts: {extracts, codes, themes}}` (live codes and themes), readable by the owner
+only. `checkpoint` takes one under the pass lock, skips it when nothing changed since the newest
+(and the newest still holds every file it recorded), and keeps the newest hundred; `share` takes one as a share starts, and the daemon every five
+minutes of a share in which something changed and once more when it stops. `checkpoint --restore STAMP` saves the present as
+a checkpoint first, puts the files back, removes any of the six the checkpoint did not have, and
+appends one row to today's applied log — `op: restore`, `view: any`, `by: user`, `who`, `target:
+<STAMP>`, `args: {from, saved}`, `status: applied` — whose result names the checkpoint it saved,
+so a restore can itself be undone. The applied log is never rewound: it stays the record of what
+was done, and the restore is one more line in it, which `changes` shows the agent. A checkpoint
+whose `meta.json` is missing, or whose files no longer match the hashes in it, is refused before
+anything changes. Every file is written beside its place before any is renamed into it; a restore
+interrupted between two renames says so, and running it again finishes it.
+
 ## What the audit commands check
 
 | command | catches |
@@ -316,8 +360,11 @@ code → theme → the review round where the user accepted it.
 | `annotate T-01` | renders the coded transcript for review; overlapping spans on one turn get an empty anchor after the turn rather than nesting |
 | `report` | regenerates `reports/`; archives any report that carries interactive-plan comments to `reviews/` first, so feedback left on a rendering is never lost |
 | `validate` (added) | an extract whose text cannot be located inside its own turn (the workbench cannot highlight it); an inbox line that is not valid JSON or names an operation the script has no handler for; a frozen codebook carrying unapplied changes |
-| `exec --op '{...}'` | carries out operation(s) at once through the same handler `apply` uses, under the same lock, archived as `by: user` — the daemon's path for every gesture that is not a thread |
-| `accept op-0031 ...` | carries out staged proposal(s) now as the researcher's decision — the row keeps its id and gains `proposed_by` and `accepted_at` — and clears them from the inbox; a failure keeps its reason there. The daemon's path for the accept button |
+| `exec --op '{...}'` | carries out operation(s) at once through the same handler `apply` uses, under the same lock, archived as `by: user` (with the op's `who`, when it carries one) — the daemon's path for every gesture that is not a thread |
+| `accept op-0031 ... [--who NAME]` | carries out staged proposal(s) now as the researcher's decision — the row keeps its id and gains `proposed_by`, `accepted_at` and `who` — and clears them from the inbox; a failure keeps its reason there. The daemon's path for the accept button |
+| `reject op-0031 ... [--who NAME]` | moves staged proposal(s) to `reviews/<date>-rejected.jsonl`, on the record; the daemon's path for the reject button |
+| `checkpoint [--why] · --list · --restore STAMP` | a copy of the data files under `~/.ta-workbench` (skipped when nothing changed) · the folder's checkpoints, newest first · put one back, after saving the present |
+| `share [--as NAME] [--url URL] · --status · --stop` | opens the workbench to co-analysts through a tunnel and prints the one link; who is here and the month's tunnel count; ends it |
 | `changes [--ack]` | the researcher's direct changes since the agent last acknowledged them (by op id, no clock), grouped by view with each result |
 | `bump ["label"] [--freeze]` | marks an application: the pending changes become one versioned changelog entry; nothing pending, nothing marked. `mark-coded` does the same on the first transcript of a pass |
 | `theme fit TH1` | every live code the theme does not gather, with co-occurrence on the theme's extracts, shared participants, wording overlap with the brief, kind mix, and current placement — the agent's recall check before proposing, not a shortlist. Read-only. |

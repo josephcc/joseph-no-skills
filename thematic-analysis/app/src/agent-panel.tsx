@@ -29,8 +29,14 @@ const SCHEMA_STATE = { type: 'object', properties: {}, additionalProperties: fal
 /**
  * Connects the tab to the daemon once per analysis folder and registers the page tools. `latest()` and
  * `actions` are read through refs at call time, so a tool always sees the current view and selection.
+ *
+ * `enabled` is false until the page knows it is the host's (plans/2026-12-07-shared-session.plan.md
+ * F-10): `connect()` looks for a daemon on the visitor's own loopback ports, which on a guest's machine
+ * is a local-network prompt, or their own Claude Code handed this page's tools. So a guest's tab never
+ * connects, not even for a moment: the gate is here, inside the effect, because a hook cannot be
+ * called conditionally.
  */
-export function useAgentPage(dir: string | null, latest: () => WorkbenchState, actions: AgentActions): AgentBridge | null {
+export function useAgentPage(dir: string | null, latest: () => WorkbenchState, actions: AgentActions, enabled: boolean): AgentBridge | null {
   const latestRef = useRef(latest); latestRef.current = latest;
   const actionsRef = useRef(actions); actionsRef.current = actions;
   const [status, setStatus] = useState<ConnectorStatus | null>(null);
@@ -39,7 +45,7 @@ export function useAgentPage(dir: string | null, latest: () => WorkbenchState, a
   const [page, setPage] = useState<PageConnection | null>(null);
 
   useEffect(() => {
-    if (!dir) return;
+    if (!dir || !enabled) return;
     const study = latestRef.current().study;
     // `?daemon=ws://127.0.0.1:8731` pins a daemon (a private one while developing); default: the port sweep.
     // Loopback only: a crafted link must not hand the page's state and chat to a remote socket.
@@ -71,7 +77,7 @@ export function useAgentPage(dir: string | null, latest: () => WorkbenchState, a
     }, { signal: ac.signal });
     void mc.registerTool({ name: 'open_pending', description: 'Open or close the pending drawer (the agent proposals, staged lines and threads waiting for the agent). Returns the resulting state.', inputSchema: { type: 'object', properties: { open: { type: 'boolean' } }, required: ['open'], additionalProperties: false }, annotations: { readOnlyHint: false }, execute: (input: { open?: boolean }) => { actionsRef.current.openDrawer(!!input?.open); return state(); } }, { signal: ac.signal });
     return () => { ac.abort(); p.disconnect(); pageRef.current = null; setPage(null); setStatus(null); setHandoffs([]); };
-  }, [dir]);
+  }, [dir, enabled]);
 
   // Keep the instructions in step with the study name once the bundle has loaded.
   const study = latest().study;

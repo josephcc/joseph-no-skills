@@ -9,6 +9,8 @@
     "build": "tsc -b && vite build",
     "serve": "node server.mjs",
     "test": "vitest run",
+    "test:daemon": "node --test test/daemon.itest.mjs",
+    "soak": "node soak.mjs",
     "typecheck": "tsc -b --force"
   },
   "dependencies": {

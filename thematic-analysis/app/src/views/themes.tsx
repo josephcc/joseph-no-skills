@@ -12,8 +12,8 @@
 // the agent's reading of the paper draft, because a theme is drafted against what the paper
 // argues, and a misreading there has to be visible before a proposal is made on the strength
 // of it.
-import { useMemo, useState } from 'react';
-import { loadMermaid } from '../api';
+import { useEffect, useMemo, useState } from 'react';
+import { mermaidUrl } from '../api';
 import { KIND_GLYPH, familyIndex } from '../codes';
 import { draft } from '../ops';
 import { themeWithPatch } from '../overlay';
@@ -22,6 +22,7 @@ import { ProposedThemeInspector, proposalArgs } from '../inspector/proposed-them
 import { Md } from '../md';
 import { Help } from '../help';
 import type { Nav } from '../app';
+import { useDerived } from '../store';
 import type { Workbench } from '../store';
 import type { Code, Extract, Op, Theme, ThemePreview } from '../types';
 
@@ -35,7 +36,17 @@ export function ThemesView({ dir, wb, nav }: { dir: string; wb: Workbench; nav: 
   const [drag, setDrag] = useState<{ code: string; from: string | null } | null>(null);
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState('');
-  const [mermaid, setMermaid] = useState<string | null>(null);
+  // The map is a derived payload like a transcript: while it is open it follows every change to
+  // themes.yaml, by etag, instead of staying the picture of the moment it was opened.
+  const [mapOpen, setMapOpen] = useState(false);
+  const map = useDerived<{ mermaid: string }>(wb.live, mapOpen ? 'mermaid' : null, mapOpen ? mermaidUrl(dir) : null);
+  const mermaid = mapOpen ? map.payload?.mermaid ?? null : null;
+  // A map that could not be drawn says why and does not open, as it always has.
+  useEffect(() => {
+    if (!map.error) return;
+    wb.say(map.error);
+    setMapOpen(false);
+  }, [map.error, wb.say]);
   const hues = useMemo(() => familyIndex(b.codes), [b.codes]);
   const themes = useMemo<Shown[]>(
     () => b.themes.map((t) => themeWithPatch(t, wb.patch.themes[t.id])).filter((t) => t.status !== 'merged' && t.status !== 'dropped'),
@@ -177,7 +188,7 @@ export function ThemesView({ dir, wb, nav }: { dir: string; wb: Workbench; nav: 
           )}
           <button
             className="wb-btn wb-btn-ghost"
-            onClick={() => loadMermaid(dir).then((m) => setMermaid(m.mermaid)).catch((e: Error) => wb.say(e.message))}
+            onClick={() => setMapOpen(true)}
             title="the map, drawn from themes.yaml, for the round document"
           >
             mermaid
@@ -206,7 +217,7 @@ export function ThemesView({ dir, wb, nav }: { dir: string; wb: Workbench; nav: 
               <button className="wb-btn wb-btn-ghost" onClick={() => navigator.clipboard?.writeText(mermaid).then(() => wb.say('Copied.'))}>
                 copy
               </button>
-              <button className="wb-btn wb-btn-ghost" onClick={() => setMermaid(null)}>
+              <button className="wb-btn wb-btn-ghost" onClick={() => setMapOpen(false)}>
                 close
               </button>
             </header>

@@ -115,6 +115,12 @@ class Analysis:
         self._extracts = None
         self._themes = None
         self._transcript_cache: dict[str, list[str]] = {}
+        # `code()` is called hundreds of thousands of times per bundle (through `resolve_code`), so
+        # it answers from an index of the code list. The index remembers which list object it was
+        # built from and how long that list was, so a replaced or appended list is re-indexed.
+        self._code_index: dict[str, dict] | None = None
+        self._code_index_for: list | None = None
+        self._code_index_len = -1
 
     # ---- loading
     @property
@@ -164,6 +170,7 @@ class Analysis:
         self._extracts = None
         self._themes = None
         self._transcript_cache.clear()
+        self.forget_code_index()
 
     # ---- saving
     def save_study(self):
@@ -215,7 +222,35 @@ class Analysis:
         return self._transcript_cache[tid]
 
     def code(self, cid: str) -> dict | None:
-        return next((c for c in self.codebook["codes"] if c.get("id") == cid), None)
+        codes = self.codebook["codes"]
+        if self._code_index is None or self._code_index_for is not codes or self._code_index_len != len(codes):
+            self._index_codes(codes)
+        try:
+            c = self._code_index.get(cid)
+        except TypeError:        # asked for a list or a mapping: only the scan can compare those
+            c = None
+        if c is not None and c.get("id") == cid:
+            return c
+        # A miss, or an entry whose id was changed in place (rename-code): answer as the linear scan
+        # always did, and re-index if the scan found what the index did not.
+        c = next((x for x in codes if x.get("id") == cid), None)
+        if c is not None:
+            self._index_codes(codes)
+        return c
+
+    def _index_codes(self, codes: list) -> None:
+        index: dict[str, dict] = {}
+        for c in codes:
+            cid = c.get("id") if isinstance(c, dict) else None
+            # a hand-edited id that is a list or a mapping cannot be a key; the scan still finds it
+            if isinstance(cid, (str, int, float, bool)) and cid not in index:   # the first code with an id wins, as the scan's did
+                index[cid] = c
+        self._code_index, self._code_index_for, self._code_index_len = index, codes, len(codes)
+
+    def forget_code_index(self) -> None:
+        """Drop the index. Called where a code's id is changed in place, so that even a codebook
+        holding one id twice answers exactly as the linear scan would."""
+        self._code_index, self._code_index_for, self._code_index_len = None, None, -1
 
     def live_codes(self) -> list[dict]:
         return [c for c in self.codebook["codes"] if c.get("status") in ("candidate", "accepted")]
@@ -1335,7 +1370,10 @@ def cooccur_json(an: Analysis, split_min: int = 8, facet_min: int = 3) -> dict:
                 if by_id[other].get("parent") == c["id"]:
                     continue  # its own child is the split already made
                 facet_n[other] += 1
-        facets = [{"with": k, "n": v, "share": round(v / len(mine), 3)} for k, v in facet_n.most_common() if v >= facet_min]
+        # Ties broken by code id: the counter fills in set order, which Python randomises per
+        # process, so `most_common()` alone would reshuffle tied facets between two runs.
+        facets = [{"with": k, "n": v, "share": round(v / len(mine), 3)}
+                  for k, v in sorted(facet_n.items(), key=lambda kv: (-kv[1], kv[0])) if v >= facet_min]
         # How cleanly do the facets carve it up? An extract that lands in exactly one facet is a
         # clean cut; one in several is a blur; one in none is residue the split would not explain.
         top = {f["with"] for f in facets[:4]}
@@ -1434,6 +1472,7 @@ def do_merge_code(an: Analysis, src: str, dst: str, why: str | None = None) -> i
                 new_id = dst + "." + child["id"].split(".", 1)[1]
                 rename_everywhere(an, child["id"], new_id)
                 child["id"] = new_id
+                an.forget_code_index()
     n = 0
     for e in an.extracts:
         if src in e.get("codes", []):
@@ -1480,11 +1519,13 @@ def do_rename_code(an: Analysis, old: str, new: str) -> int:
         raise SystemExit("new id must be kebab-case, optionally parent.child")
     n = rename_everywhere(an, old, new)
     c["id"] = new
+    an.forget_code_index()
     for child in an.codebook["codes"]:
         if child.get("parent") == new and "." in child["id"] and not child["id"].startswith(new + "."):
             new_child = new + "." + child["id"].split(".", 1)[1]
             rename_everywhere(an, child["id"], new_child)
             child["id"] = new_child
+            an.forget_code_index()
     return n
 
 
@@ -2518,6 +2559,40 @@ def theme_previews_json(an: Analysis, inbox: list[dict]) -> dict[str, dict]:
     return out
 
 
+RECENT_APPLIED = 30
+
+
+def recent_applied(an: Analysis, limit: int = RECENT_APPLIED) -> list[dict]:
+    """The last applied operations across every applied log, oldest first, in the order they were
+    applied: the logs are dated and append-only, so that is the order of their lines. Not id
+    order: an accepted proposal keeps the id it was staged under, which can be far older than the
+    moment it took effect. What the History view's "Recent changes" and the notice of someone
+    else's change read. Archived threads are not changes."""
+    rows = []
+    for path in applied_log_paths(an):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                o = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(o, dict) and o.get("status") == "applied":
+                rows.append(o)
+    out = []
+    for o in rows[-limit:] if limit > 0 else []:
+        result = o.get("result")
+        out.append({"id": o.get("id"), "at": o.get("applied_at") or o.get("at"), "by": o.get("by"),
+                    "who": o.get("who"), "op": o.get("op"), "target": o.get("target"),
+                    "result": str(result)[:200] if result is not None else None,
+                    "proposed_by": o.get("proposed_by")})
+    return out
+
+
 def bundle_json(an: Analysis) -> dict:
     """Everything a workbench tab needs on load, in one process."""
     cov = coverage_json(an)
@@ -2538,6 +2613,7 @@ def bundle_json(an: Analysis) -> dict:
         "memos": memos.read_text(encoding="utf-8") if memos.exists() else "",
         "transcript_files": {t["id"]: transcript_files(an, t) for t in an.study.get("transcripts", [])},
         "applied_logs": [p.name for p in applied],
+        "recent_applied": recent_applied(an),
         "frozen": bool(an.codebook.get("frozen")),
         "generated": dt.datetime.now().isoformat(timespec="seconds"),
     }
@@ -2559,6 +2635,31 @@ CLAIM_STALE_MINUTES = 15
 
 class OpError(Exception):
     """A staged operation that cannot be applied as written."""
+
+
+WHO_MAX = 40
+
+
+def clean_who(v) -> str | None:
+    """The display name of the person behind a row (`who`), or None.
+
+    `by` says researchers or agent and the logic branches on it; `who` says which researcher
+    and must never change how an operation is treated, so anything doubtful is dropped rather
+    than repaired: not a string, empty, or longer than 40 characters once control and format
+    characters are removed and whitespace is collapsed. The shaping is the daemon's (NFKC
+    first), so a name reads the same whichever of the two cleaned it."""
+    if not isinstance(v, str):
+        return None
+    import unicodedata
+
+    # A lone surrogate (JSON can carry one) cannot be written as UTF-8: the applied log's write
+    # would fail after the data files were saved. Doubtful, so dropped.
+    if any(unicodedata.category(ch) == "Cs" for ch in v):
+        return None
+    s = unicodedata.normalize("NFKC", v)
+    s = "".join(ch for ch in s if unicodedata.category(ch) not in ("Cc", "Cf") or ch.isspace())
+    s = re.sub(r"\s+", " ", s).strip()
+    return s if 1 <= len(s) <= WHO_MAX else None
 
 
 def inbox_path(an: Analysis) -> Path:
@@ -2745,17 +2846,22 @@ def applied_log_paths(an: Analysis) -> list[Path]:
     return sorted(d.glob("*-applied.jsonl")) if d.is_dir() else []
 
 
+def rejected_log_paths(an: Analysis) -> list[Path]:
+    d = an.root / "reviews"
+    return sorted(d.glob("*-rejected.jsonl")) if d.is_dir() else []
+
+
 OP_ID_RE = re.compile(r"op-(\d+)")
 
 
 def next_op_id(an: Analysis, existing: list[dict] | None = None) -> str:
-    """The next free operation id. Ids are never reused, so this looks at the inbox *and*
-    every applied log — and at the raw text of a line that would not parse, since a
-    truncated `{"id":"op-0042"...` still spent that number."""
+    """The next free operation id. Ids are never reused, so this looks at the inbox, every
+    applied log and every rejected log — and at the raw text of a line that would not parse,
+    since a truncated `{"id":"op-0042"...` still spent that number."""
     top = 0
     raw_texts: list[str] = []
     rows = list(existing if existing is not None else read_inbox(an))
-    for path in applied_log_paths(an):
+    for path in applied_log_paths(an) + rejected_log_paths(an):
         try:
             for line in path.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
@@ -2936,6 +3042,20 @@ OP_SPECS: dict[str, dict] = {
 }
 THREAD_OPS = {"comment", "reply"}
 CODEBOOK_OPS = {"code-status", "set-field", "reparent", "rename-code", "merge-code", "split-code", "new-code"}
+# Arguments that are prose or an id wherever they appear: a number or an object there is saved as
+# it is by a handler that expected text, and breaks the next `validate`.
+TEXT_ARGS = {"definition", "include", "exclude", "name", "why", "note", "text", "essence", "brief", "story",
+             "new_id", "into", "context", "group", "notes"}
+
+
+def writable_text(value) -> bool:
+    """Whether this value can be written to the data files, which are UTF-8: JSON can carry a lone
+    surrogate (half of an emoji cut in two), and Python holds one happily until the write."""
+    try:
+        json.dumps(value, ensure_ascii=False, default=json_safe).encode("utf-8")
+    except (UnicodeEncodeError, TypeError, ValueError):
+        return False
+    return True
 
 
 def validate_op(an: Analysis, op: dict) -> list[str]:
@@ -2948,6 +3068,11 @@ def validate_op(an: Analysis, op: dict) -> list[str]:
     args = op.get("args") or {}
     if not isinstance(args, dict):
         return [f"{op.get('id')}: args must be an object"]
+    if not writable_text(op):      # the whole row is what the applied log will hold, `by` and `id` included
+        return [f"{op.get('id')!r} ({name}): holds text that is not valid Unicode (half of a character); retype it"]
+    for key in sorted(TEXT_ARGS & set(args)):
+        if args[key] is not None and not isinstance(args[key], str):
+            problems.append(f"{op.get('id')} ({name}): {key} must be text")
     for key in spec["required"]:
         if args.get(key) in (None, "", []):
             problems.append(f"{op.get('id')} ({name}): missing arg {key}")
@@ -3278,6 +3403,7 @@ def op_reparent(an, op, ctx):
     if new_id != old_id:
         rename_everywhere(an, old_id, new_id)
         c["id"] = new_id
+        an.forget_code_index()
         ctx["extracts"] = ctx["themes"] = True
     ctx["codebook"] = True
     ctx["changes"].append(f"{old_id} -> {'child of ' + parent if parent else 'top level'}{' as ' + new_id if new_id != old_id else ''}")
@@ -3769,9 +3895,15 @@ HANDLERS = {
 
 
 # ------------------------------------------------------------- inbox commands
-def op_one_line(an: Analysis, o: dict) -> str:
+def signed(o: dict, default: str = "?") -> str:
+    """Who a row is from, as printed: the person's name when the row carries one, else `by`
+    exactly as it always printed (a row from before names existed reads as it did)."""
+    return clean_who(o.get("who")) or f"{o.get('by', default)}"
+
+
+def op_one_line(an: Analysis, o: dict, sign: bool = True) -> str:
     a = o.get("args") or {}
-    bits = [f"{o.get('id')}", f"[{o.get('by', '?')}]", str(o.get("op"))]
+    bits = [f"{o.get('id')}"] + ([f"[{signed(o)}]"] if sign else []) + [str(o.get("op"))]
     if o.get("target"):
         bits.append(str(o["target"]))
     detail = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v}" for k, v in a.items() if k != "text")
@@ -3818,7 +3950,7 @@ def cmd_inbox(an: Analysis, args) -> int:
         for o in open_threads:
             print("  " + op_one_line(an, o))
             for r in [x for x in ops if x.get("op") == "reply" and x.get("target") == o.get("id")]:
-                print(f"      ↳ [{r.get('by')}] {str((r.get('args') or {}).get('text'))[:100]}")
+                print(f"      ↳ [{signed(r, None)}] {str((r.get('args') or {}).get('text'))[:100]}")
         print()
     if failed or malformed:
         print(f"## needs attention ({len(failed) + len(malformed)})")
@@ -4152,11 +4284,16 @@ def run_op(an: Analysis, op: dict) -> dict:
     # gesture is in flight cannot be given the same number. Handlers never take this lock.
     inbox_lock(an)
     try:
+        # `who` names the person (the daemon stamps it from their session); `by` stays the
+        # researchers-or-agent switch the handlers read, so a name can never change what an op does.
+        names = {k: clean_who(op.get(k)) for k in ("who", "proposed_who")}
         row = {"id": op.get("id") or next_op_id(an), "at": op.get("at") or now, "by": op.get("by") or "agent",
+               **({"who": names["who"]} if names["who"] else {}),
                "view": (OP_SPECS.get(str(op.get("op"))) or {}).get("view", "any"), "op": op.get("op"),
                "target": op.get("target"), "args": op.get("args") or {}, "note": op.get("note"), "status": "pending",
                # an accepted proposal keeps who proposed it and when it was accepted
-               **{k: op[k] for k in ("proposed_by", "accepted_at") if op.get(k)}}
+               **{k: op[k] for k in ("proposed_by", "accepted_at") if op.get(k)},
+               **({"proposed_who": names["proposed_who"]} if names["proposed_who"] else {})}
         problems = validate_op(an, row)
         if problems:
             raise SystemExit("; ".join(problems))
@@ -4196,8 +4333,12 @@ def cmd_exec(an: Analysis, args) -> int:
         payload = [payload]
     rows = []
     for raw in payload:
-        rows.append(run_op(an, {"op": raw.get("op"), "target": raw.get("target"), "args": raw.get("args") or {},
-                                "note": raw.get("note"), "by": raw.get("by") or "user"}))
+        op = {"op": raw.get("op"), "target": raw.get("target"), "args": raw.get("args") or {},
+              "note": raw.get("note"), "by": raw.get("by") or "user"}
+        who = clean_who(raw.get("who"))
+        if who:
+            op["who"] = who
+        rows.append(run_op(an, op))
     if getattr(args, "json", False):
         print(json.dumps({"applied": rows}, ensure_ascii=False, default=json_safe))
         return 0
@@ -4238,11 +4379,18 @@ def cmd_accept(an: Analysis, args) -> int:
         inbox_unlock(an)
     done: list[dict] = []
     failed: dict[str, str] = {}
+    accepter = clean_who(getattr(args, "who", None))
     for row in todo:
-        op = {k: v for k, v in row.items() if k not in ("status", "claimed_at", "error")}
+        op = {k: v for k, v in row.items() if k not in ("status", "claimed_at", "error", "who", "proposed_who")}
         op["proposed_by"] = row.get("by") or "agent"
         op["by"] = "user"
         op["accepted_at"] = now
+        # The name on the row becomes the accepter's; a name the staged row already carried
+        # (a person's proposal) is who proposed it.
+        if clean_who(row.get("who")):
+            op["proposed_who"] = clean_who(row.get("who"))
+        if accepter:
+            op["who"] = accepter
         try:
             res = run_op(an, op)
         except SystemExit as exc:
@@ -4278,6 +4426,64 @@ def cmd_accept(an: Analysis, args) -> int:
     if getattr(args, "json", False):
         print(json.dumps({"accepted": done, "failed": failed}, ensure_ascii=False, default=json_safe))
     return 1 if failed else 0
+
+
+def rejected_log_path(an: Analysis) -> Path:
+    return an.root / "reviews" / f"{today()}-rejected.jsonl"
+
+
+def cmd_reject(an: Analysis, args) -> int:
+    """Reject staged proposal(s), on the record: each leaves the inbox and is appended to
+    `reviews/<date>-rejected.jsonl` with who rejected it and when. The daemon's path for the
+    reject button. Any staged operation that is not a thread can be rejected, whoever staged it;
+    a thread is resolved or discarded, never rejected.
+
+    Every id is checked before anything changes, so a refusal leaves the inbox as it was. It
+    touches only the inbox and its own log, so it runs under `.inbox.lock` alone (no pass lock):
+    a row an `apply` has claimed is `applying` and is refused, as `accept` refuses it."""
+    now = dt.datetime.now().isoformat(timespec="seconds")
+    wanted = list(dict.fromkeys(str(x) for x in args.op_ids))
+    who = clean_who(getattr(args, "who", None))
+    inbox_lock(an)
+    try:
+        rows = read_inbox(an)
+        chosen: dict[str, dict] = {}
+        for oid in wanted:
+            row = next((r for r in rows if str(r.get("id")) == oid), None)
+            if row is None:
+                raise SystemExit(f"no staged operation {oid}")
+            if row.get("op") in THREAD_OPS:
+                raise SystemExit(f"{oid} is a thread: reply to it or resolve it; there is nothing to reject")
+            if row.get("status") not in (None, "pending", "failed", "stalled"):
+                raise SystemExit(f"{oid} is {row.get('status')}; nothing to reject")
+            chosen[oid] = row
+        rejected = []
+        for oid in wanted:
+            row = {k: v for k, v in chosen[oid].items() if k not in ("claimed_at", "who", "proposed_who")}
+            row["status"], row["rejected_at"], row["rejected_by"] = "rejected", now, "user"
+            if who:
+                row["who"] = who
+            if clean_who(chosen[oid].get("who")):
+                row["proposed_who"] = clean_who(chosen[oid].get("who"))
+            rejected.append(row)
+        # Written to the log before the inbox loses the rows, and under the same lock, so an id
+        # is always visible in one file or the other and `next_op_id` can never hand it out again.
+        path = rejected_log_path(an)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            for o in rejected:
+                fh.write(json.dumps(o, ensure_ascii=False, default=json_safe) + "\n")
+        write_inbox(an, [r for r in rows if str(r.get("id")) not in chosen])
+    finally:
+        inbox_unlock(an)
+    if getattr(args, "json", False):
+        print(json.dumps({"rejected": rejected}, ensure_ascii=False, default=json_safe))
+    else:
+        for o in rejected:
+            print(f"rejected {op_one_line(an, {**o, 'who': o.get('proposed_who')})}"
+                  + (f" (by {who})" if who else ""))
+        print(f"recorded in {path.relative_to(an.root)}")
+    return 0
 
 
 def direct_changes(an: Analysis) -> list[dict]:
@@ -4321,8 +4527,14 @@ def cmd_changes(an: Analysis, args) -> int:
                 continue
             print(f"## {view} ({len(by_view[view])})")
             for o in by_view[view]:
-                print(f"  {o.get('applied_at', '')[:16]}  {op_one_line(an, o)}"
-                      + (f"  (accepted the {o['proposed_by']}'s proposal)" if o.get("proposed_by") else ""))
+                # In a shared session the name leads the line: which of the researchers did it is
+                # the first thing to read. A row from before names existed prints as it always did.
+                who = clean_who(o.get("who"))
+                head = (f"  [{who}] {o.get('applied_at', '')[:16]}  {op_one_line(an, o, sign=False)}" if who
+                        else f"  {o.get('applied_at', '')[:16]}  {op_one_line(an, o)}")
+                proposer = clean_who(o.get("proposed_who"))
+                print(head + (f"  (accepted {proposer}'s proposal)" if proposer
+                              else f"  (accepted the {o['proposed_by']}'s proposal)" if o.get("proposed_by") else ""))
                 if o.get("result"):
                     print(f"      → {o['result']}")
             print()
@@ -4915,7 +5127,19 @@ def launch_workbench(an: Analysis, args) -> tuple[int, str]:
 # it under the same id. Found the way the plugin's own hooks find the daemon.
 WEBMCP_CANDIDATE_PORTS = (8737, 49237, 52451, 55913, 61327)
 WORKBENCH_DEFAULT_ORIGIN = "http://localhost:47821"
-WORKBENCH_PIDFILE = Path("/tmp/ta-workbench.json")
+WORKBENCH_PIDFILE_DEFAULT = "/tmp/ta-workbench.json"
+
+
+# The daemon and this script read the same overrides, so a test or a dry run can have a daemon,
+# a pidfile and a home of its own and never touch the real ones. Read at call time, not import
+# time, so a test can set them after importing this module.
+def workbench_pidfile() -> Path:
+    return Path(os.environ.get("TA_WORKBENCH_PIDFILE") or WORKBENCH_PIDFILE_DEFAULT)
+
+
+def workbench_home() -> Path:
+    raw = os.environ.get("TA_WORKBENCH_HOME")
+    return Path(os.path.abspath(Path(raw).expanduser())) if raw else Path.home() / ".ta-workbench"
 
 
 def webmcp_daemon_base() -> str | None:
@@ -4954,7 +5178,7 @@ def workbench_origin_from(stdout: str) -> str | None:
 def workbench_origin_running() -> str | None:
     """The origin of the workbench daemon already running on this machine, from its pidfile."""
     try:
-        port = json.loads(WORKBENCH_PIDFILE.read_text()).get("port")
+        port = json.loads(workbench_pidfile().read_text()).get("port")
         return f"http://localhost:{port}" if port else None
     except Exception:
         return None
@@ -5028,6 +5252,939 @@ def cmd_serve(an: Analysis, args) -> int:
     sys.stderr.write(res.stderr)
     return res.returncode
 
+
+# ------------------------------------------------------------------ checkpoints
+# A copy of the data files, taken by hand, when a share starts and stops, and every five minutes
+# of a share in which something changed (the daemon runs `checkpoint --why auto`). They live
+# under the workbench's home, not in the analysis folder: two dozen copies of the data per
+# session do not belong in the repository that holds the analysis (D-5).
+DATA_FILES = ("study.yaml", "codebook.yaml", "extracts.jsonl", "themes.yaml", "inbox.jsonl", "memos.md")
+CHECKPOINTS_KEPT = 100
+CHECKPOINT_STAMP_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})(?:-(\d+))?$")
+
+
+def _sha1(b: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha1(b).hexdigest()
+
+
+def checkpoint_folder(an: Analysis) -> Path:
+    """`$TA_WORKBENCH_HOME/checkpoints/<name>-<8 hex>/`: the name is for the eye (the folder's
+    last three path components), the hash of its real path is what keeps two folders apart."""
+    real = os.path.realpath(an.root)
+    parts = [p for p in Path(real).parts if p not in (os.sep, "/")]
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", "-".join(parts[-3:]))[:60]
+    return workbench_home() / "checkpoints" / f"{name}-{_sha1(real.encode('utf-8'))[:8]}"
+
+
+def _private_dir(path: Path) -> None:
+    """Create a directory, and any missing parent, readable by its owner only: what goes in it
+    is participant data. A directory that already exists is left as it is."""
+    missing = []
+    p = path
+    while not p.exists() and p.parent != p:
+        missing.append(p)
+        p = p.parent
+    for d in reversed(missing):
+        try:
+            d.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+
+
+def list_checkpoints(an: Analysis) -> list[dict]:
+    """This folder's checkpoints, oldest first. A checkpoint whose meta.json cannot be read is
+    still listed, without its description, but `--restore` refuses it: with no record of which
+    files it held, a file it lost could not be told from one it never had."""
+    folder = checkpoint_folder(an)
+    if not folder.is_dir():
+        return []
+    out = []
+    for p in folder.iterdir():
+        m = CHECKPOINT_STAMP_RE.match(p.name)
+        if not m or not p.is_dir():
+            continue
+        try:
+            meta = json.loads((p / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = None
+        out.append({"stamp": p.name, "path": p, "meta": meta if isinstance(meta, dict) else None,
+                    "key": (m.group(1), int(m.group(2) or 1))})
+    out.sort(key=lambda c: c["key"])
+    return out
+
+
+def _checkpoint_hashes(cp: dict) -> dict[str, str]:
+    files = (cp.get("meta") or {}).get("files")
+    if isinstance(files, dict):
+        return {str(k): str((v or {}).get("sha1")) for k, v in files.items()}
+    out = {}
+    for name in DATA_FILES:
+        p = cp["path"] / name
+        if p.is_file():
+            out[name] = _sha1(p.read_bytes())
+    return out
+
+
+def _checkpoint_intact(cp: dict) -> bool:
+    """Whether a checkpoint still holds every file its meta.json records, byte for byte. One with
+    no readable meta.json is not intact: there is no saying what it held."""
+    files = (cp.get("meta") or {}).get("files")
+    if not isinstance(files, dict):
+        return False
+    for name, rec in files.items():
+        try:
+            if _sha1((cp["path"] / str(name)).read_bytes()) != str((rec or {}).get("sha1")):
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def _checkpoint_holds(cp: dict, hashes: dict[str, str]) -> bool:
+    """Whether this checkpoint is exactly the state `hashes` describes and can still be restored.
+    Any doubt (no manifest, a record that is not a mapping, a file that cannot be read) is a no:
+    the caller then takes a fresh one instead of leaning on a damaged copy."""
+    try:
+        return _checkpoint_intact(cp) and _checkpoint_hashes(cp) == hashes
+    except (OSError, AttributeError, TypeError, ValueError):
+        return False
+
+
+def _read_data_files(an: Analysis) -> dict[str, bytes]:
+    out = {}
+    for name in DATA_FILES:
+        try:
+            out[name] = (an.root / name).read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise SystemExit(f"could not read {name} ({exc}); no checkpoint was taken")
+    return out
+
+
+def _counts_of(data: dict[str, bytes]) -> dict:
+    """What a person recognises a state by, read from the copied bytes themselves (so the counts
+    describe exactly what was copied): extracts, live codes, live themes. Best effort: a file
+    that will not parse leaves its count null rather than costing the checkpoint."""
+    counts: dict = {"extracts": None, "codes": None, "themes": None}
+    try:
+        counts["extracts"] = sum(1 for line in data.get("extracts.jsonl", b"").decode("utf-8").splitlines() if line.strip())
+    except UnicodeDecodeError:
+        pass
+    try:
+        cb = yaml.safe_load(data.get("codebook.yaml", b"").decode("utf-8")) or {}
+        counts["codes"] = sum(1 for c in cb.get("codes") or [] if isinstance(c, dict) and c.get("status") in ("candidate", "accepted"))
+    except Exception:  # a hand-edited file that will not parse is validate's business, not this one's
+        pass
+    try:
+        th = yaml.safe_load(data.get("themes.yaml", b"").decode("utf-8")) or {}
+        counts["themes"] = sum(1 for t in th.get("themes") or [] if isinstance(t, dict) and t.get("status") not in ("merged", "dropped"))
+    except Exception:
+        pass
+    return counts
+
+
+def take_checkpoint(an: Analysis, why: str | None = None, who: str | None = None,
+                    protect: set[str] | frozenset = frozenset(), inbox_held: bool = False) -> dict:
+    """Copy the six data files into a new checkpoint, unless nothing changed since the newest.
+
+    The caller holds `.apply.lock` (so no data file is half-written); this takes `.inbox.lock`
+    while it reads, which covers the daemon's inbox writes, unless the caller already holds it
+    (`inbox_held`: the lock is not re-entrant). Everything is read into memory under the locks
+    and written out after, into a hidden folder that is renamed into place whole, so a
+    checkpoint either exists complete or not at all."""
+    import secrets
+    import shutil as _shutil
+    import time
+
+    if not inbox_held:
+        inbox_lock(an)
+    try:
+        data = _read_data_files(an)
+    finally:
+        if not inbox_held:
+            inbox_unlock(an)
+    files = {name: {"size": len(b), "sha1": _sha1(b)} for name, b in data.items()}
+    existing = list_checkpoints(an)
+    # "Nothing changed since the newest" is only an answer if the newest can still be restored:
+    # its files are read back and compared, six small reads, before it stands in for a copy.
+    if existing and _checkpoint_holds(existing[-1], {n: f["sha1"] for n, f in files.items()}):
+        return {"skipped": True, "latest": existing[-1]["stamp"]}
+    folder = checkpoint_folder(an)
+    _private_dir(folder)
+    now = dt.datetime.now()
+    base = now.strftime("%Y-%m-%dT%H-%M-%S")
+    tmp = folder / f".tmp-{base}-{secrets.token_hex(4)}"
+    tmp.mkdir(mode=0o700)
+    try:
+        for name, b in data.items():
+            _write_private(tmp / name, b)
+        meta = {"root": os.path.realpath(an.root), "at": now.isoformat(timespec="seconds"), "why": why,
+                **({"who": who} if who else {}), "files": files, "counts": _counts_of(data)}
+        _write_private(tmp / "meta.json", json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"))
+        n = 1
+        while True:
+            stamp = base if n == 1 else f"{base}-{n}"
+            dest = folder / stamp
+            if not dest.exists():
+                try:
+                    os.rename(tmp, dest)
+                    break
+                except OSError:
+                    if not dest.exists():
+                        raise
+            n += 1
+    except BaseException:
+        _shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    # Keep the newest hundred. A restore protects the checkpoint it is restoring, which may be
+    # the oldest; hidden folders a crashed run left behind go once they are an hour old.
+    kept = list_checkpoints(an)
+    excess = len(kept) - CHECKPOINTS_KEPT
+    for cp in kept:
+        if excess <= 0:
+            break
+        if cp["stamp"] in protect or cp["stamp"] == stamp:
+            continue
+        _shutil.rmtree(cp["path"], ignore_errors=True)
+        excess -= 1
+    for p in folder.glob(".tmp-*"):
+        try:
+            if p.is_dir() and time.time() - p.stat().st_mtime > 3600:
+                _shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            pass
+    return {"checkpoint": stamp, "dir": str(dest), "why": why, "skipped": False}
+
+
+def restore_checkpoint(an: Analysis, stamp: str, who: str | None = None) -> dict:
+    """Put the folder back to a checkpoint. In order: (1) reserve the next operation id, (2) take
+    a checkpoint of the present, (3) write every file of the checkpoint beside its place, then
+    rename each into it, and remove any data file the checkpoint did not have, (4) append one
+    `restore` row to today's applied log. The applied log is never rewound: it stays the record
+    of what was done, and the restore is one more line in it.
+
+    It is not one transaction: a crash between two renames leaves files of both states. Nothing
+    is lost by that (step 2 saved the present, the checkpoint is untouched), and running the same
+    restore again finishes it.
+
+    The caller holds `.apply.lock`. `.inbox.lock` is held from (1) to (4): the restored inbox may
+    lack ids spent since the checkpoint, and the restore row, whose id was reserved while the
+    present inbox still held them, is what keeps them spent. Holding it throughout means no other
+    writer can be handed that id meanwhile."""
+    cps = list_checkpoints(an)
+    target = next((c for c in cps if c["stamp"] == stamp), None)
+    if target is None:
+        newest = cps[-1]["stamp"] if cps else None
+        raise SystemExit(f"there is no checkpoint {stamp} for this folder"
+                         + (f" (the newest is {newest}); `checkpoint --list` shows them all." if newest
+                            else "; it has none yet."))
+    # Read everything first, and check it against the hashes recorded when it was taken: a
+    # damaged checkpoint is refused before anything in the folder changes.
+    data: dict[str, bytes] = {}
+    recorded = (target["meta"] or {}).get("files")
+    if not isinstance(recorded, dict) or not recorded:
+        raise SystemExit(f"checkpoint {stamp} is damaged: its meta.json is missing or unreadable, so there is no "
+                         "saying which files it held. Nothing was changed; `checkpoint --list` shows the others.")
+    names = [n for n in recorded if n in DATA_FILES]
+    for name in names:
+        try:
+            b = (target["path"] / name).read_bytes()
+        except OSError:
+            raise SystemExit(f"checkpoint {stamp} is damaged: {name} is missing from it. Nothing was changed.")
+        if _sha1(b) != str((recorded.get(name) or {}).get("sha1")):
+            raise SystemExit(f"checkpoint {stamp} is damaged: {name} does not match the hash recorded when it "
+                             "was taken. Nothing was changed; `checkpoint --list` shows the others.")
+        data[name] = b
+    if "study.yaml" not in data:
+        raise SystemExit(f"checkpoint {stamp} holds no study.yaml; restoring it would leave no analysis here. Nothing was changed.")
+    import secrets
+
+    inbox_lock(an)
+    try:
+        op_id = next_op_id(an)
+        before = take_checkpoint(an, why=f"before restoring {stamp}", who=who, protect={stamp}, inbox_held=True)
+        saved = before.get("checkpoint") or before.get("latest")
+        token = secrets.token_hex(4)
+        # Every replacement is written beside its file before any file changes, so a full disk
+        # is met while the folder is still whole. Each keeps the mode of the file it replaces.
+        umask = os.umask(0)
+        os.umask(umask)
+        staged: list[tuple[Path, Path]] = []
+        try:
+            for name, b in data.items():
+                dst = an.root / name
+                tmp = dst.with_name(f".{dst.name}.restore-{token}")
+                try:
+                    mode = dst.stat().st_mode & 0o777
+                except OSError:
+                    mode = 0o666 & ~umask
+                fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                staged.append((tmp, dst))      # after the open: a file that was already there is not ours to remove
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(b)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.chmod(tmp, mode)
+        except BaseException:
+            for tmp, _ in staged:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+            raise
+        # The renames: one system call each, in the same folder. If one fails the folder holds
+        # some files of each state; the same command finishes it, and says so.
+        try:
+            for tmp, dst in staged:
+                os.replace(tmp, dst)
+            for name in DATA_FILES:
+                if name not in data and (an.root / name).exists():
+                    (an.root / name).unlink()
+        except OSError as exc:
+            for tmp, _ in staged:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+            raise SystemExit(f"the restore stopped half way ({exc}): some files are from {stamp} and some are not. "
+                             f"Run it again to finish: {ta_command(an, 'checkpoint', '--restore', stamp)}\n"
+                             f"The state before it is checkpoint {saved}.")
+        now = dt.datetime.now().isoformat(timespec="seconds")
+        archive_ops(an, [{
+            "id": op_id, "at": now, "by": "user", **({"who": who} if who else {}), "view": "any",
+            "op": "restore", "target": stamp, "args": {"from": stamp, "saved": saved}, "note": None,
+            "status": "applied", "applied_at": now,
+            "result": f"restored the folder to the checkpoint of {stamp}; the state before it is checkpoint {saved}",
+        }])
+    finally:
+        inbox_unlock(an)
+    an.reload()
+    return {"restored": stamp, "saved": saved, "op": op_id}
+
+
+def _counts_line(counts: dict | None) -> str:
+    c = counts or {}
+    bits = [f"{c[k]} {k}" for k in ("extracts", "codes", "themes") if c.get(k) is not None]
+    return ", ".join(bits)
+
+
+def cmd_checkpoint(an: Analysis, args) -> int:
+    as_json = getattr(args, "json", False)
+    who = clean_who(getattr(args, "who", None))
+    if args.list:
+        rows = [{"stamp": c["stamp"], "at": (c["meta"] or {}).get("at"), "why": (c["meta"] or {}).get("why"),
+                 "counts": (c["meta"] or {}).get("counts")} for c in reversed(list_checkpoints(an))]
+        if as_json:
+            print(json.dumps({"checkpoints": rows}, ensure_ascii=False, default=json_safe))
+            return 0
+        if not rows:
+            print(f"no checkpoints of this folder yet. Take one with: {ta_command(an, 'checkpoint')}")
+            return 0
+        print(f"# {len(rows)} checkpoint(s) of {an.root.resolve()}, newest first\n")
+        for r in rows:
+            counts = _counts_line(r["counts"])
+            print(f"  {r['stamp']}  {r['why'] or '(no reason given)'}" + (f"  · {counts}" if counts else ""))
+        print(f"\nrestore one with: {ta_command(an, 'checkpoint', '--restore', rows[0]['stamp'])}")
+        print(f"(they live in {checkpoint_folder(an)})")
+        return 0
+    if args.restore:
+        res = restore_checkpoint(an, args.restore, who=who)
+        if as_json:
+            print(json.dumps(res, ensure_ascii=False))
+            return 0
+        print(f"restored the folder to the checkpoint of {res['restored']} ({res['op']} in the applied log).")
+        print(f"The state before it is checkpoint {res['saved']}; to go back to it: "
+              f"{ta_command(an, 'checkpoint', '--restore', str(res['saved']))}")
+        return 0
+    res = take_checkpoint(an, why=args.why, who=who)
+    if as_json:
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if res["skipped"]:
+        print(f"nothing changed since {res['latest']}; no checkpoint taken.")
+    else:
+        print(f"checkpoint {res['checkpoint']} taken in {res['dir']}")
+    return 0
+
+
+# ---------------------------------------------------------------------- share
+# Several researchers in one workbench, through a tunnel to the daemon
+# (plans/2026-12-07-shared-session.plan.md §4.2). The daemon holds the share session and decides
+# who may do what; this command starts the daemon, takes a checkpoint, opens the session, finds
+# or starts the tunnel, and prints the one link. It takes no lock of its own.
+TA_SCRIPT_SHOWN = "~/.claude/skills/thematic-analysis/scripts/ta.py"
+NGROK_API_PORTS = (4040, 4041, 4042, 4043)
+NGROK_LOG = "/tmp/ta-workbench-ngrok.log"
+NGROK_WAIT_SECONDS = 15.0
+# How long `share --stop` lets the daemon's goodbye travel before it ends the tunnel. The daemon
+# tells every guest's tab that the session has ended over the tunnel itself; ngrok stopped a few
+# milliseconds later can take that message with it, and the tab is left on a page that will never
+# change again. Only waited when a guest is connected.
+SHARE_STOP_GRACE_SECONDS = 1.5
+FREE_PLAN_NOTE = ("The first visit shows ngrok's\n\"You are about to visit\" page: click Visit Site, once.")
+
+
+def ta_command(an_or_dir, *args: str) -> str:
+    """A command this skill tells the person to run, written out in full."""
+    import shlex
+
+    d = an_or_dir.root.resolve() if isinstance(an_or_dir, Analysis) else Path(an_or_dir)
+    return " ".join(["uv", "run", TA_SCRIPT_SHOWN, "-d", shlex.quote(str(d)), *(shlex.quote(a) for a in args)])
+
+
+def local_json(port: int, method: str, path: str, body: dict | None = None, timeout: float = 30.0,
+               origin: bool = True) -> tuple[int, object]:
+    """One request to a server on this machine (127.0.0.1 only, never through a proxy), with the
+    `Origin` the daemon takes for its host. Returns (status, parsed body); a refused connection
+    raises `urllib.error.URLError` for the caller to word."""
+    import urllib.error
+    import urllib.request
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    headers = {"Accept": "application/json"}
+    if origin:
+        headers["Origin"] = "http://localhost"
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(f"http://127.0.0.1:{int(port)}{path}", data=data, headers=headers, method=method)
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            status, raw = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, raw = e.code, e.read()
+    try:
+        payload = json.loads(raw.decode("utf-8") or "null")
+    except (UnicodeDecodeError, ValueError):
+        payload = {"error": raw.decode("utf-8", errors="replace")[:200]}
+    return status, payload
+
+
+def daemon_port() -> int | None:
+    """The workbench daemon's port: from its pidfile, and when that has gone, from the record of
+    the share it has open."""
+    try:
+        port = json.loads(workbench_pidfile().read_text(encoding="utf-8")).get("port")
+        if port:
+            return int(port)
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return _sharing_daemon_port()
+
+
+def _sharing_daemon_port() -> int | None:
+    """Where a daemon whose pidfile has gone is still sharing. The pidfile lives in /tmp and can be
+    lost while the daemon runs (the system's sweep; an older daemon deleting it on its way out).
+    `share --status` and `share --stop` must still reach a daemon with a tunnel open, so the open
+    share's own record names the port, and the daemon there has to answer with that same share."""
+    import http.client
+    import urllib.error
+
+    try:
+        rec = json.loads((workbench_home() / "share.json").read_text(encoding="utf-8"))
+        port = rec.get("port")
+        if rec.get("active") is not True or isinstance(port, bool) or not isinstance(port, int) or port <= 0:
+            return None
+        status, share = local_json(port, "GET", "/api/share", timeout=2)
+    except (OSError, ValueError, AttributeError, TypeError, urllib.error.URLError, http.client.HTTPException):
+        return None
+    same = (status == 200 and isinstance(share, dict) and share.get("active") is True
+            and share.get("started_at") == rec.get("started_at"))
+    return port if same else None
+
+
+def daemon_call(port: int, method: str, path: str, body: dict | None = None, timeout: float = 30.0) -> tuple[int, dict]:
+    import urllib.error
+
+    try:
+        status, payload = local_json(port, method, path, body, timeout=timeout)
+    except (urllib.error.URLError, OSError) as exc:
+        raise SystemExit(f"could not reach the workbench daemon on port {port} ({getattr(exc, 'reason', exc)}). "
+                         f"Is it running? `ta.py serve --status` says.")
+    return status, payload if isinstance(payload, dict) else {}
+
+
+def _error_of(payload: dict) -> str:
+    return str(payload.get("error") or payload or "no reason given")
+
+
+def launch_daemon(an: Analysis) -> tuple[int, str, str]:
+    """Make sure the daemon is up on this folder, the way `serve` does. The environment is
+    inherited, so the TA_WORKBENCH_* overrides reach it."""
+    import shutil as _shutil
+    import subprocess
+
+    if not (app_dir() / "server.mjs").exists():
+        raise SystemExit(f"the workbench app is missing at {app_dir()}")
+    if _shutil.which("node") is None:
+        raise SystemExit("node is not on PATH; the workbench needs it")
+    res = subprocess.run(["node", str(app_dir() / "server.mjs"), str(an.root.resolve()), "--no-open"],
+                         capture_output=True, text=True)
+    return res.returncode, res.stdout, res.stderr
+
+
+def find_ngrok_tunnel(port: int, api_ports: tuple[int, ...] | list[int] | None = None) -> str | None:
+    """The https address of an ngrok tunnel to this port, asked of ngrok's local API (one per
+    running agent, on 4040 and the ports after it)."""
+    for api in (NGROK_API_PORTS if api_ports is None else api_ports):
+        try:
+            status, data = local_json(api, "GET", "/api/tunnels", timeout=1.0, origin=False)
+        except Exception:
+            continue
+        if status != 200 or not isinstance(data, dict):
+            continue
+        for t in data.get("tunnels") or []:
+            if not isinstance(t, dict):
+                continue
+            addr = str((t.get("config") or {}).get("addr") or "").rstrip("/")
+            url = str(t.get("public_url") or "")
+            if url.startswith("https://") and (addr.endswith(f":{port}") or addr == str(port)):
+                return url.rstrip("/")
+    return None
+
+
+def ngrok_allowed() -> bool:
+    """TA_WORKBENCH_NO_NGROK=1 guarantees this command never starts ngrok (tests, dry runs)."""
+    return os.environ.get("TA_WORKBENCH_NO_NGROK", "").strip() in ("", "0")
+
+
+def start_ngrok(port: int):
+    """Start `ngrok http <port>` in its own session, its log to NGROK_LOG; None when ngrok is not
+    installed or not allowed. Never `--host-header`: the daemon tells the host from a guest by
+    the `Host` and forwarding headers, and rewriting `Host` is what would blur that."""
+    import shutil as _shutil
+    import subprocess
+
+    if not ngrok_allowed():
+        return None
+    exe = _shutil.which("ngrok")
+    if exe is None:
+        return None
+    log = open(NGROK_LOG, "ab")
+    try:
+        return subprocess.Popen([exe, "http", str(port), "--log", "stdout", "--log-format", "json"],
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    finally:
+        log.close()
+
+
+def stop_ngrok(pid) -> str:
+    """Stop the ngrok `share` started — after checking that the pid still is ngrok, since a pid
+    can be reused. Returns `stopped`, `gone`, or `not-ngrok`."""
+    import signal
+    import subprocess
+
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return "gone"
+    if pid <= 0:
+        return "gone"
+    try:
+        res = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return "gone"
+    comm = res.stdout.strip()
+    if res.returncode != 0 or not comm:
+        return "gone"
+    if "ngrok" not in comm.lower():
+        return "not-ngrok"
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return "gone"
+    return "stopped"
+
+
+def _git(an: Analysis, *args: str) -> tuple[int, str]:
+    import subprocess
+
+    try:
+        res = subprocess.run(["git", "-C", str(an.root.resolve()), *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+    return res.returncode, res.stdout
+
+
+def git_first_name(an: Analysis) -> str | None:
+    rc, out = _git(an, "config", "user.name")
+    words = out.split() if rc == 0 else []
+    return clean_who(words[0]) if words else None
+
+
+def git_unsaved(an: Analysis) -> list[str] | None:
+    """The analysis folder's uncommitted or untracked files in its git repository; None when it
+    is not in one (or git is missing), which is nothing to warn about."""
+    rc, out = _git(an, "status", "--porcelain", "--", ".")
+    if rc != 0:
+        return None
+    lines = [l for l in out.splitlines() if l.strip()]
+    # the locks and temporary files come and go while the daemon works; they are not state
+    return [l for l in lines if not re.search(r"(\.lock|\.tmp)\"?$", l.strip())]
+
+
+def _usage_line(usage: dict | None) -> str | None:
+    if not isinstance(usage, dict) or usage.get("requests") is None:
+        return None
+    req, mb = int(usage.get("requests") or 0), int(usage.get("bytes") or 0) / 1048576
+    limits = usage.get("limits") if isinstance(usage.get("limits"), dict) else {}
+    r = f"{req:,} of {int(limits['requests']):,} requests" if limits.get("requests") else f"{req:,} requests"
+    b = f"{mb:,.0f} MB of {int(limits['bytes']) / 1048576:,.0f} MB" if limits.get("bytes") else f"{mb:,.0f} MB"
+    return f"Through the tunnel this month, as this daemon counted it: {r}, {b}."
+
+
+def _share_link(share: dict) -> str | None:
+    if share.get("link"):
+        return str(share["link"])
+    if share.get("url") and share.get("token"):
+        return f"{str(share['url']).rstrip('/')}/join/{share['token']}"
+    return None
+
+
+def _shown_name(path: str | Path) -> str:
+    parts = Path(str(path)).parts
+    return "/".join(parts[-2:]) if len(parts) >= 2 else str(path)
+
+
+def _same_folder(a, b) -> bool:
+    return bool(a) and bool(b) and os.path.realpath(str(a)) == os.path.realpath(str(b))
+
+
+def share_status(an: Analysis, args) -> int:
+    import urllib.error
+
+    port = daemon_port()
+    share = None
+    if port is not None:
+        try:
+            status, share = local_json(port, "GET", "/api/share", timeout=10)
+        except (urllib.error.URLError, OSError):
+            share = None
+        else:
+            if status == 404:
+                raise SystemExit("the workbench daemon that is running predates shared sessions. Stop it with "
+                                 f"`{ta_command(an, 'serve', '--stop')}`; the next `share` starts the current one.")
+            if status >= 400 or not isinstance(share, dict):
+                raise SystemExit(f"the workbench daemon refused GET /api/share ({status}): {_error_of(share or {})}")
+    if getattr(args, "json", False):
+        print(json.dumps(share if share is not None else {"active": False, "running": False}, ensure_ascii=False))
+        return 0
+    if share is None:
+        print("Not sharing: the workbench daemon is not running.")
+        return 0
+    if not share.get("active"):
+        print("Not sharing." + (f" (The daemon remembers you as {share['host']}.)" if share.get("host") else ""))
+        print(f"Start with: {ta_command(an, 'share')}")
+        return 0
+    print(f"Sharing {_shown_name(share.get('dir') or '')} as {share.get('host') or 'the host'}"
+          + (f", since {share['started_at']}" if share.get("started_at") else "") + ".\n")
+    link = _share_link(share)
+    print(f"  The link, for everyone:   {link or '(no tunnel yet: rerun share with --url)'}")
+    if share.get("frames") is False:
+        print("  Screen frames:            kept from guests (--no-frames)")
+    people = share.get("people") or []
+    if people:
+        print()
+        width = max(len(str(p.get("name") or "")) for p in people)
+        for p in people:
+            print(f"  {str(p.get('name') or '?'):<{width}}  {p.get('role') or 'guest':<5}  {'online' if p.get('online') else 'away'}")
+    line = _usage_line(share.get("usage"))
+    if line:
+        print("\n" + line)
+    if not _same_folder(share.get("dir"), an.root.resolve()):
+        print(f"\nThat is not this folder ({an.root.resolve()}): one share session at a time.")
+    return 0
+
+
+def _guest_connected(share: dict | None) -> bool:
+    """Whether anyone but the host had a page open on the share, as the daemon listed it just
+    before the stop. Not knowing (the daemon did not say) counts as yes."""
+    if not isinstance(share, dict) or not isinstance(share.get("people"), list):
+        return True
+    return any(isinstance(p, dict) and p.get("role") != "host" and p.get("online") for p in share["people"])
+
+
+def share_stop(an: Analysis, args) -> int:
+    import http.client
+    import time
+    import urllib.error
+
+    as_json = getattr(args, "json", False)
+    port = daemon_port()
+    out = None
+    before = None       # the share as it was, asked first: the answer to the stop itself can be lost
+    lost = None
+    # a refused connection, a timeout, or an answer cut off part way (IncompleteRead is neither of the first two)
+    unanswered = (urllib.error.URLError, OSError, http.client.HTTPException)
+    if port is not None:
+        try:
+            status, before = local_json(port, "GET", "/api/share", timeout=5)
+            if status != 200 or not isinstance(before, dict):
+                before = None
+        except unanswered:
+            before = None
+        try:
+            # the daemon takes a last checkpoint before it answers, behind any gesture in its queue
+            status, out = local_json(port, "DELETE", "/api/share", timeout=120)
+        except unanswered as exc:
+            out, lost = None, exc
+        else:
+            if status >= 400 or not isinstance(out, dict):
+                raise SystemExit(f"the workbench daemon refused to stop sharing ({status}): {_error_of(out or {})}")
+            if "stopped" not in out:
+                # 200, but not the daemon's answer to a stop (a body that would not parse): unconfirmed
+                out, lost = None, "its answer could not be read"
+    if out is None and before is not None and before.get("active"):
+        # The daemon was there and sharing, and the stop went unanswered (it forgets the link
+        # first, then takes the last checkpoint). The tunnel is still this command's to end.
+        pid = before.get("ngrok_pid")
+        ngrok = stop_ngrok(pid) if pid else None
+        if as_json:
+            print(json.dumps({"stopped": None, "running": True, "error": str(lost), "ngrok_stopped": ngrok}))
+        else:
+            print(f"The workbench daemon did not answer the stop ({lost}). It may have stopped sharing all the same: "
+                  f"check with `{ta_command(an, 'share', '--status')}`."
+                  + (f" ngrok (pid {pid}): {ngrok}." if pid else ""), file=sys.stderr)
+        return 1
+    if out is None:
+        if as_json:
+            print(json.dumps({"stopped": False, "running": False}))
+        else:
+            print("Nothing to stop: the workbench daemon is not running.")
+        return 0
+    if not out.get("stopped"):
+        if as_json:
+            print(json.dumps({**out, "ngrok_stopped": None}, ensure_ascii=False))
+        else:
+            print("Nothing to stop: no share session is open.")
+        return 0
+    pid = out.get("ngrok_pid")
+    if pid and _guest_connected(before):
+        time.sleep(SHARE_STOP_GRACE_SECONDS)
+    ngrok = stop_ngrok(pid) if pid else None
+    # The session is closed in the daemon's memory either way. `resumable` is the one case that
+    # still needs the host: the old session's file could be neither rewritten nor removed, so a
+    # daemon started again would open it with the old link.
+    left = out.get("resumable") if out.get("unsaved") else None
+    if as_json:
+        print(json.dumps({**out, "ngrok_stopped": ngrok}, ensure_ascii=False))
+        return 1 if left else 0
+    print("Stopped sharing. The link no longer works, and every guest's tab says the session has ended.")
+    if left:
+        print(f"warning: the daemon could not record the stop on disk ({out['unsaved']}), and could not remove the "
+              f"saved session either. It is closed for now, but a daemon started again would open it with the old "
+              f"link. Delete this file before that happens: {left}", file=sys.stderr)
+    elif out.get("unsaved"):
+        print(f"warning: the daemon could not record the stop on disk ({out['unsaved']}); the session is closed and "
+              "its saved copy was removed, so it cannot resume.")
+    cp = out.get("checkpoint")
+    stamp = (cp.get("checkpoint") or cp.get("latest")) if isinstance(cp, dict) else cp
+    if stamp:
+        print(f"Last checkpoint: {stamp}.")
+    if ngrok == "stopped":
+        print(f"ngrok (pid {pid}) stopped.")
+    elif ngrok == "not-ngrok":
+        print(f"pid {pid} is no longer ngrok; left it alone.")
+    elif ngrok == "gone":
+        print(f"ngrok (pid {pid}) had already exited.")
+    return 1 if left else 0
+
+
+def _checkpoint_under_lock(an: Analysis, why: str) -> tuple[dict | None, str | None]:
+    """A checkpoint from a command that is not itself a writing command: take the pass lock for
+    just this, as the daemon's `checkpoint` would. A failure is reported, not fatal."""
+    try:
+        apply_lock(an, timeout=DAEMON_LOCK_WAIT_SECONDS)
+    except SystemExit as exc:
+        return None, str(exc)
+    try:
+        an.reload()
+        return take_checkpoint(an, why=why), None
+    except (SystemExit, OSError) as exc:       # a full disk, a home that cannot be written
+        return None, str(exc)
+    finally:
+        apply_unlock(an)
+
+
+def share_start(an: Analysis, args) -> int:
+    import time
+
+    as_json = getattr(args, "json", False)
+    say = (lambda *a: print(*a, file=sys.stderr)) if as_json else print
+    host_arg = None
+    if args.as_name is not None:
+        host_arg = clean_who(args.as_name)
+        if not host_arg:
+            raise SystemExit("--as takes your name as the others will see it, 1 to 40 characters")
+    url = None
+    if args.url:
+        url = args.url.strip().rstrip("/")
+        if not re.match(r"^https?://[^\s/?#@]+$", url):
+            raise SystemExit("--url takes the tunnel's public address only, like https://example.trycloudflare.com")
+
+    # 1. the same preflight `open` runs
+    errors, warnings = preflight(an)
+    for w in warnings[:12]:
+        say(f"warning: {w}")
+    if len(warnings) > 12:
+        say(f"... and {len(warnings) - 12} more warning(s); run `validate` and `verify` for the full list")
+    for e in errors:
+        say(f"ERROR: {e}")
+    if errors and not args.force:
+        say(f"share: {len(errors)} error(s). Fix the data first, or pass --force to share anyway.")
+        return 1
+
+    # 2. the daemon, on this folder
+    rc, out, err = launch_daemon(an)
+    if rc != 0:
+        sys.stderr.write(err)
+        raise SystemExit(f"the workbench daemon did not start (exit {rc})")
+    port = daemon_port()
+    if port is None:
+        raise SystemExit(f"the workbench daemon started but left no port in {workbench_pidfile()}")
+    status, current = daemon_call(port, "GET", "/api/share")
+    if status == 404:
+        raise SystemExit("the workbench daemon that is running predates shared sessions. Stop it with "
+                         f"`{ta_command(an, 'serve', '--stop')}` and run share again; it starts the current one.")
+    real = os.path.realpath(an.root)
+    if current.get("active") and current.get("dir") and not _same_folder(current["dir"], real):
+        raise SystemExit(f"{current['dir']} is being shared now; one share session at a time. Stop it first: "
+                         f"{ta_command(current['dir'], 'share', '--stop')}")
+    same = bool(current.get("active")) and _same_folder(current.get("dir"), real)
+
+    # 3. a way back to the state the session starts from
+    cp, cp_error = _checkpoint_under_lock(an, "share start")
+
+    # 4. the share session
+    body: dict = {"analysis": real, "host": host_arg or clean_who(current.get("host")) or git_first_name(an) or "Host"}
+    if args.no_frames:
+        body["frames"] = False
+    elif not same:
+        body["frames"] = True     # running share again leaves an earlier --no-frames as it was
+    if args.new_link:
+        body["rotate"] = True
+    status, share = daemon_call(port, "POST", "/api/share", body)
+    if status == 409:
+        raise SystemExit(f"another folder is being shared now ({_error_of(share)}); one share session at a time. "
+                         f"`{ta_command(an, 'share', '--status')}` says which.")
+    if status >= 400:
+        raise SystemExit(f"the workbench daemon refused to open the share ({status}): {_error_of(share)}")
+    if share.get("unsaved"):
+        # --new-link on a disk that would not take it: the old link is dead all the same
+        say(f"warning: the daemon could not record the new link on disk ({share['unsaved']}). It holds for as long as "
+            "the daemon runs; a daemon started again will have no share open"
+            + (f", once this file is deleted (it still holds the old link): {share['resumable']}" if share.get("resumable") else "")
+            + f". Run `{ta_command(an, 'share')}` again then.")
+
+    # 5. the tunnel: --url, else an ngrok already running for this port, else one started now
+    started = None
+    handed_over = False
+    try:
+        if url is None:
+            url = find_ngrok_tunnel(port)
+        if url is None and share.get("url") and not share.get("ngrok_pid"):
+            url = str(share["url"]).rstrip("/")   # a tunnel this command did not start (an earlier --url): keep it
+        if url is None:
+            started = start_ngrok(port)
+            if started is not None:
+                say(f"starting ngrok for port {port} (its log: {NGROK_LOG}) ...")
+                deadline = time.time() + NGROK_WAIT_SECONDS
+                while url is None and time.time() < deadline and started.poll() is None:
+                    time.sleep(0.5)
+                    url = find_ngrok_tunnel(port)
+
+        # 6. tell the daemon
+        patch: dict = {}
+        if url and url != str(share.get("url") or "").rstrip("/"):
+            patch["url"] = url
+        if started is not None and started.poll() is None:
+            patch["ngrok_pid"] = started.pid
+        if patch:
+            status, share = daemon_call(port, "PATCH", "/api/share", patch)
+            if status >= 400:
+                raise SystemExit(f"the workbench daemon refused the tunnel's address ({status}): {_error_of(share)}")
+        handed_over = True
+    finally:
+        # An ngrok this command started belongs to it until the daemon holds its pid (which is
+        # what lets `share --stop` end it). Interrupted or refused before that, it is stopped
+        # here, so no tunnel is left open that nothing knows about.
+        if started is not None and not handed_over and started.poll() is None:
+            started.terminate()
+
+    # 7. the link, and what to say to the room
+    if as_json:
+        print(json.dumps({**share, "checkpoint": (cp.get("checkpoint") or cp.get("latest")) if cp else None,
+                          **({"checkpoint_error": cp_error} if cp_error else {})}, ensure_ascii=False))
+        return 0
+    link = _share_link(share)
+    print(f"\nSharing {_shown_name(real)} as {share.get('host') or body['host']}.\n")
+    if link:
+        print(f"  The link, for everyone:   {link}")
+    print(f"  You stay on:              http://localhost:{port}/?analysis={_encode_component(real)}")
+    print()
+    if link:
+        print("Each person types their name on first load." + (" " + FREE_PLAN_NOTE if "ngrok" in link else ""))
+    else:
+        print(f"No tunnel yet. The share session is open; once you have a tunnel to port {port}, run:\n"
+              f"  {ta_command(an, 'share', '--url', 'https://<the tunnel address>')}")
+        if started is not None and started.poll() is not None:
+            print(f"ngrok exited (code {started.returncode}); the end of {NGROK_LOG} says why.")
+        elif started is None and ngrok_allowed():
+            print("ngrok is not on PATH (brew install ngrok, then ngrok config add-authtoken <token>).")
+    if share.get("frames") is False:
+        print("Screen frames are kept from guests (--no-frames); you still see them.")
+    print()
+    line = _usage_line(share.get("usage"))
+    if line:
+        print(line)
+    if cp is not None:
+        print(f"Checkpoint taken: {cp['checkpoint']} (every 5 minutes while you share)." if not cp.get("skipped")
+              else f"Checkpoint: nothing changed since {cp['latest']} (one is taken every 5 minutes while you share).")
+    else:
+        print(f"No checkpoint was taken ({cp_error}). Take one with: {ta_command(an, 'checkpoint')}")
+    print()
+    print(f"  who is here   {ta_command(an, 'share', '--status')}")
+    print(f"  stop          {ta_command(an, 'share', '--stop')}")
+    unsaved = git_unsaved(an)
+    if unsaved:
+        print(f"\nThe analysis folder has {len(unsaved)} uncommitted or untracked path(s) in its git repository. "
+              "Commit them before the session, so git also holds the state you start from:\n")
+        print(f"  git -C {_quoted(real)} add .")
+        print(f"  git -C {_quoted(real)} commit -m \"analysis before the shared session\" -- .")
+    return 0
+
+
+def _quoted(s: str) -> str:
+    import shlex
+
+    return shlex.quote(s)
+
+
+def _encode_component(s: str) -> str:
+    """As the page's `encodeURIComponent` writes it."""
+    import urllib.parse
+
+    return urllib.parse.quote(s, safe="-_.!~*'()")
+
+
+def cmd_share(an: Analysis, args) -> int:
+    if args.stop:
+        return share_stop(an, args)
+    if args.status:
+        return share_status(an, args)
+    return share_start(an, args)
+
+
 # ------------------------------------------------------------------------ cli
 # Commands that rewrite study.yaml / codebook.yaml / extracts.jsonl / themes.yaml. `stage`
 # and `reply` are not here: they only append to the inbox, which has its own lock. `init`
@@ -5036,7 +6193,16 @@ WRITING_COMMANDS = {
     "extract", "recode", "retrim", "drop", "mark-coded", "mark-reviewed", "bump",
     "merge-code", "rename-code", "reparent", "split-code", "set-field", "code-status",
     "new-code", "reread", "theme", "apply", "report", "paper", "exec", "changes", "accept",
+    "checkpoint",
 }
+# How long a writing command waits for `.apply.lock`. With several people gesturing while the
+# agent works, a command typed in the terminal meets a held lock far more often than it used to,
+# and one second was too short to wait it out. What the daemon runs on someone's behalf waits
+# longer still: a gesture, an acceptance or a scheduled checkpoint should land after a running
+# pass, not fail because of it.
+LOCK_WAIT_SECONDS = 10.0
+DAEMON_LOCK_WAIT_SECONDS = 20.0
+DAEMON_COMMANDS = {"exec", "accept", "checkpoint"}
 
 
 def find_root(arg: str | None) -> Path:
@@ -5189,8 +6355,35 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("accept", help="accept staged proposal(s) now, as the researcher's decision (the daemon's path for the accept button)")
     p.add_argument("op_ids", nargs="+")
+    p.add_argument("--who", help="the name of the person accepting, as the others see it (signs the applied row)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_accept)
+
+    p = sub.add_parser("reject", help="reject staged proposal(s), on the record in reviews/<date>-rejected.jsonl (the daemon's path for the reject button)")
+    p.add_argument("op_ids", nargs="+")
+    p.add_argument("--who", help="the name of the person rejecting, as the others see it")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_reject)
+
+    p = sub.add_parser("checkpoint", help="copy the data files to a checkpoint under ~/.ta-workbench, list them, or restore one")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--list", action="store_true", help="this folder's checkpoints, newest first")
+    g.add_argument("--restore", metavar="STAMP", help="put the folder back to this checkpoint (the present is saved first)")
+    p.add_argument("--why", help="why this checkpoint, shown by --list")
+    p.add_argument("--who", help="the name of the person restoring (signs the restore row)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_checkpoint)
+
+    p = sub.add_parser("share", help="open the workbench to co-analysts through a tunnel, and print the one link")
+    p.add_argument("--as", dest="as_name", metavar="NAME", help="your name, as the others will see it")
+    p.add_argument("--status", action="store_true", help="the link, who is here, and the month's tunnel count")
+    p.add_argument("--stop", action="store_true", help="end the share session: the link dies, a last checkpoint is taken")
+    p.add_argument("--new-link", action="store_true", help="a new secret link; everyone holding the old one is let go")
+    p.add_argument("--no-frames", action="store_true", help="keep screen frames from guests (saves tunnel bytes)")
+    p.add_argument("--url", help="the tunnel's public address, when it is not an ngrok tunnel this command can find")
+    p.add_argument("--force", action="store_true", help="share even though the preflight found errors")
+    p.add_argument("--json", action="store_true", help="print the daemon's share object (with --status, --stop, or alone)")
+    p.set_defaults(fn=cmd_share)
 
     p = sub.add_parser("changes", help="what the researcher changed directly since you last acknowledged (`--ack`)")
     p.add_argument("--json", action="store_true")
@@ -5345,13 +6538,14 @@ def main(argv: list[str] | None = None) -> int:
     an = Analysis(find_root(args.dir))
     if args.cmd != "init" and not an.study_path.exists():
         raise SystemExit(f"no study.yaml in {an.root.resolve()}; run `ta.py init` there or pass --dir")
-    if args.cmd in WRITING_COMMANDS or (args.cmd == "init" and an.study_path.exists()):
+    read_only = args.cmd == "checkpoint" and getattr(args, "list", False)   # listing copies nothing
+    if (args.cmd in WRITING_COMMANDS and not read_only) or (args.cmd == "init" and an.study_path.exists()):
         # Every command that rewrites a data file holds the pass lock, and re-reads the files
         # after taking it: two writers loading, mutating and saving whole files from two
         # snapshots would silently keep only the second one's work. Deciding this here, once,
-        # is the only way it stays true as commands are added. A gesture from the workbench
-        # (`exec`) waits for a running pass rather than failing at once.
-        apply_lock(an, timeout=20.0 if args.cmd == "exec" else 1.0)
+        # is the only way it stays true as commands are added. A command waits for a running
+        # pass rather than failing at once (see LOCK_WAIT_SECONDS).
+        apply_lock(an, timeout=DAEMON_LOCK_WAIT_SECONDS if args.cmd in DAEMON_COMMANDS else LOCK_WAIT_SECONDS)
         an.reload()
         try:
             return args.fn(an, args)

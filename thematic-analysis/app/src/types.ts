@@ -205,7 +205,62 @@ export interface Op {
   result?: string;
   resolved_by?: string | null;
   resolved_at?: string | null;
+  /** Which researcher, beside `by` (plans/2026-12-07-shared-session.plan.md §4.3). The daemon stamps
+   *  it from the session, never from a request; rows written before that plan have none. */
+  who?: string | null;
+  resolved_who?: string | null;
+  proposed_by?: string | null;
+  proposed_who?: string | null;
 }
+
+/** One of the last applied rows across the applied logs, as the bundle's `recent_applied` lists
+ *  them (oldest first, up to 30). `op` may be one the page has no words for (`restore`): `result`
+ *  is what to show. */
+export interface RecentApplied {
+  id: string;
+  at: string;
+  by: 'user' | 'agent';
+  who?: string | null;
+  op: string;
+  target: string | null;
+  result?: string | null;
+  proposed_by?: string | null;
+}
+
+/** Someone in the share session: the host first in what the daemon sends, then each named guest. */
+export interface Person {
+  name: string;
+  role: 'host' | 'guest';
+  /** At least one open event stream (for the host: one on the shared folder). */
+  online: boolean;
+}
+
+/** What went through the tunnel this month, as this daemon counted it. ngrok's dashboard is the
+ *  authority; `limits` is null when `tunnelLimits` was removed in config.json. */
+export interface Usage {
+  month: string;
+  requests: number;
+  bytes: number;
+  limits: { requests: number | null; bytes: number | null } | null;
+}
+
+/** `GET /api/me`: who this tab is. The page asks before anything else. */
+export type Me =
+  | {
+      role: 'host';
+      /** The name the daemon signs the host's rows with; null when it knows none. */
+      name: string | null;
+      share: { active: boolean; dir?: string | null; link?: string | null; frames?: boolean; people: Person[] };
+      usage?: Usage;
+    }
+  | {
+      role: 'guest';
+      /** Null until they typed one in the name box. */
+      name: string | null;
+      analysis: 'shared';
+      /** `id` names this share and nothing else (not the link): it goes in frame addresses. */
+      share: { active: true; id?: string | null; frames: boolean; people: Person[] };
+    };
 
 export interface Spread {
   themes: { theme: string; name: string; in_paper: string; selected: number; kinds: Record<string, number>; available_kinds: Record<string, number>; tensions: number }[];
@@ -223,7 +278,8 @@ export interface PaperDraft {
 
 export interface Bundle {
   cooccur: Cooccur;
-  root: string;
+  /** The analysis folder's path; `''` on a guest's page, which never receives a path. */
+  root: string | null;
   study: string;
   approach: Record<string, string>;
   /** The paper draft(s) registered in study.yaml, and the agent's one-paragraph reading of them. */
@@ -264,8 +320,13 @@ export interface Bundle {
   spread: Spread;
   memos: string;
   applied_logs: string[];
+  /** The last applied rows, oldest first. Absent from a bundle written by a script older than the
+   *  shared-session plan. */
+  recent_applied?: RecentApplied[];
+  /** On a guest's page `abs_path` is null and `frames_dir` is `'frames'` or null: test them for truth only. */
   transcript_files: Record<string, { abs_path: string | null; frames_dir: string | null }>;
-  generated: string;
+  /** Dropped by the sync protocol (it changes on every run without the data changing). */
+  generated?: string;
 }
 
 export interface Span {
@@ -297,7 +358,8 @@ export interface TranscriptPayload {
   transcript: {
     id: string;
     path: string;
-    abs_path: string;
+    /** Null on a guest's page. */
+    abs_path: string | null;
     participants: string[];
     kind: string | null;
     coded_with_version: number | null;
@@ -308,6 +370,7 @@ export interface TranscriptPayload {
   turns: Turn[];
   extracts: Extract[];
   codes: Record<string, Code>;
+  /** `dir` is `'frames'` or null on a guest's page, and `frames` is empty when the share has none. */
   frames: { dir: string | null; frames: FrameRow[] };
   stats: { extracts: number; new: number; kinds: Record<Kind, number>; unlocated: string[] };
 }

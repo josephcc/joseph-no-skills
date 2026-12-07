@@ -1,0 +1,523 @@
+{
+ "study": "fixture",
+ "approach": {
+  "orientation": "hybrid",
+  "level": "semantic",
+  "epistemology": "realist",
+  "prevalence_unit": "participant",
+  "notes": "The skill's default stance for an HCI user study: the research questions and design goals shape what is attended to, the codes come from the transcripts, and prevalence is reported per participant as n/N. Replace this with wording the method section can reuse, and change the fields above only if this study is really deductive, latent, or constructionist."
+ },
+ "paper": [],
+ "framing": "",
+ "research_questions": [
+  {
+   "id": "RQ1",
+   "text": "TODO"
+  }
+ ],
+ "codebook_version": 1,
+ "codebook_revision": 1,
+ "codebook_pending": [],
+ "codebook_next_version": 1,
+ "frozen": false,
+ "N": 2,
+ "total_extracts": 7,
+ "codes": [
+  {
+   "id": "control",
+   "name": "Sense of control over the agent",
+   "parent": null,
+   "status": "accepted",
+   "definition": "Participant describes steering, fixing, or redirecting the agent's work.",
+   "include": "",
+   "exclude": "",
+   "tags": [],
+   "examples": [],
+   "merged_into": null,
+   "added": {},
+   "proposal": null,
+   "reviewed": null,
+   "redefined_version": null,
+   "family": [
+    "control",
+    "control.rerun"
+   ],
+   "participants": [
+    "P1",
+    "P2"
+   ],
+   "n": 2,
+   "extracts": 5,
+   "direct_extracts": 3,
+   "child_extracts": 2,
+   "kinds": {
+    "said": 5,
+    "did": 0,
+    "intent": 0
+   }
+  },
+  {
+   "id": "control.rerun",
+   "name": "Rerunning or editing a step",
+   "parent": "control",
+   "status": "accepted",
+   "definition": "Specifically editing/rerunning a plan step.",
+   "include": "",
+   "exclude": "",
+   "tags": [],
+   "examples": [],
+   "merged_into": null,
+   "added": {},
+   "proposal": null,
+   "reviewed": null,
+   "redefined_version": null,
+   "family": [
+    "control.rerun"
+   ],
+   "participants": [
+    "P1",
+    "P2"
+   ],
+   "n": 2,
+   "extracts": 2,
+   "direct_extracts": 2,
+   "child_extracts": 0,
+   "kinds": {
+    "said": 2,
+    "did": 0,
+    "intent": 0
+   }
+  },
+  {
+   "id": "trust",
+   "name": "Trust in generated summaries",
+   "parent": null,
+   "status": "accepted",
+   "definition": "Whether and how the participant verifies AI summaries.",
+   "include": "",
+   "exclude": "",
+   "tags": [],
+   "examples": [],
+   "merged_into": null,
+   "added": {},
+   "proposal": null,
+   "reviewed": null,
+   "redefined_version": null,
+   "family": [
+    "trust"
+   ],
+   "participants": [
+    "P1",
+    "P2"
+   ],
+   "n": 2,
+   "extracts": 2,
+   "direct_extracts": 2,
+   "child_extracts": 0,
+   "kinds": {
+    "said": 2,
+    "did": 0,
+    "intent": 0
+   }
+  }
+ ],
+ "cells": {
+  "control": {
+   "P1": {
+    "extracts": [
+     "E-0001",
+     "E-0003",
+     "E-0004"
+    ],
+    "kinds": {
+     "said": 3,
+     "did": 0,
+     "intent": 0
+    }
+   },
+   "P2": {
+    "extracts": [
+     "E-0006",
+     "E-0007"
+    ],
+    "kinds": {
+     "said": 2,
+     "did": 0,
+     "intent": 0
+    }
+   }
+  },
+  "control.rerun": {
+   "P1": {
+    "extracts": [
+     "E-0003"
+    ],
+    "kinds": {
+     "said": 1,
+     "did": 0,
+     "intent": 0
+    }
+   },
+   "P2": {
+    "extracts": [
+     "E-0006"
+    ],
+    "kinds": {
+     "said": 1,
+     "did": 0,
+     "intent": 0
+    }
+   }
+  },
+  "trust": {
+   "P1": {
+    "extracts": [
+     "E-0002"
+    ],
+    "kinds": {
+     "said": 1,
+     "did": 0,
+     "intent": 0
+    }
+   },
+   "P2": {
+    "extracts": [
+     "E-0005"
+    ],
+    "kinds": {
+     "said": 1,
+     "did": 0,
+     "intent": 0
+    }
+   }
+  }
+ },
+ "participants": [
+  {
+   "id": "P1",
+   "role": "participant",
+   "group": null,
+   "notes": null,
+   "speakers": [
+    "Alice Example"
+   ],
+   "transcripts": [
+    "T-01"
+   ],
+   "extracts": 4,
+   "distinct_codes": 2,
+   "missing_top": []
+  },
+  {
+   "id": "P2",
+   "role": "participant",
+   "group": null,
+   "notes": null,
+   "speakers": [
+    "Bob Sample"
+   ],
+   "transcripts": [
+    "T-02"
+   ],
+   "extracts": 3,
+   "distinct_codes": 2,
+   "missing_top": []
+  }
+ ],
+ "roster": [
+  {
+   "id": "INT",
+   "role": "interviewer",
+   "speakers": [
+    "Joseph Chang"
+   ]
+  },
+  {
+   "id": "P1",
+   "role": "participant",
+   "speakers": [
+    "Alice Example"
+   ]
+  },
+  {
+   "id": "P2",
+   "role": "participant",
+   "speakers": [
+    "Bob Sample"
+   ]
+  }
+ ],
+ "transcripts": [
+  {
+   "id": "T-01",
+   "path": "../p1/transcript.md",
+   "participants": [
+    "P1"
+   ],
+   "kind": "interview",
+   "extracts": 4,
+   "new_extracts": 4,
+   "coded_with_version": null,
+   "state": "uncoded"
+  },
+  {
+   "id": "T-02",
+   "path": "../p2/transcript.md",
+   "participants": [
+    "P2"
+   ],
+   "kind": "interview",
+   "extracts": 3,
+   "new_extracts": 3,
+   "coded_with_version": null,
+   "state": "uncoded"
+  }
+ ],
+ "themes": [],
+ "zero_codes": [],
+ "silent_participants": [],
+ "root": "/fixture/analysis",
+ "dupes": [],
+ "cooccur": {
+  "generated": "2026-12-07T02:32:48",
+  "codes": [
+   {
+    "id": "control",
+    "name": "Sense of control over the agent",
+    "parent": null,
+    "extracts": 3,
+    "participants": 2
+   },
+   {
+    "id": "control.rerun",
+    "name": "Rerunning or editing a step",
+    "parent": "control",
+    "extracts": 2,
+    "participants": 2
+   },
+   {
+    "id": "trust",
+    "name": "Trust in generated summaries",
+    "parent": null,
+    "extracts": 2,
+    "participants": 2
+   }
+  ],
+  "pairs": [],
+  "merges": [],
+  "splits": []
+ },
+ "stale": {
+  "codebook_version": 1,
+  "next_version": 1,
+  "pending": [],
+  "transcripts": 2,
+  "stale": [
+   {
+    "transcript": "T-01",
+    "coded_with_version": null,
+    "reason": "never coded",
+    "codes_since": [],
+    "severity": "recode"
+   },
+   {
+    "transcript": "T-02",
+    "coded_with_version": null,
+    "reason": "never coded",
+    "codes_since": [],
+    "severity": "recode"
+   }
+  ],
+  "reread_requests": [],
+  "theme_requests": []
+ },
+ "extracts_all": [
+  {
+   "id": "E-0001",
+   "transcript": "T-01",
+   "participant": "P1",
+   "speaker": "Alice Example",
+   "timestamp": "00:00:19",
+   "line_start": 9,
+   "line_end": 9,
+   "text": "Sure. Honestly the biggest thing was being able to go back to a step and rerun just that step. With the chat tool I would have to redo the whole prompt.",
+   "codes": [
+    "control"
+   ],
+   "kind": "said",
+   "context": null,
+   "note": null,
+   "codebook_version": 1,
+   "added": "2026-12-07",
+   "new": true,
+   "reason": "not reviewed yet",
+   "words": 31
+  },
+  {
+   "id": "E-0002",
+   "transcript": "T-01",
+   "participant": "P1",
+   "speaker": "Alice Example",
+   "timestamp": "00:01:10",
+   "line_start": 13,
+   "line_end": 13,
+   "text": "I did it twice on Tuesday. The second time I removed the search step entirely because it kept pulling in robotics papers I didn't care about.",
+   "codes": [
+    "trust"
+   ],
+   "kind": "said",
+   "context": null,
+   "note": null,
+   "codebook_version": 1,
+   "added": "2026-12-07",
+   "new": true,
+   "reason": "not reviewed yet",
+   "words": 26
+  },
+  {
+   "id": "E-0003",
+   "transcript": "T-01",
+   "participant": "P1",
+   "speaker": "Alice Example",
+   "timestamp": "00:02:30",
+   "line_start": 15,
+   "line_end": 15,
+   "text": "I would probably also use it for grant writing, if it could read my notes.",
+   "codes": [
+    "control.rerun"
+   ],
+   "kind": "said",
+   "context": null,
+   "note": null,
+   "codebook_version": 1,
+   "added": "2026-12-07",
+   "new": true,
+   "reason": "not reviewed yet",
+   "words": 15
+  },
+  {
+   "id": "E-0004",
+   "transcript": "T-01",
+   "participant": "P1",
+   "speaker": "Alice Example",
+   "timestamp": "00:03:20",
+   "line_start": 19,
+   "line_end": 19,
+   "text": "The summaries were fine but I never trust them fully, I always open the PDF anyway to check the method section.",
+   "codes": [
+    "control"
+   ],
+   "kind": "said",
+   "context": null,
+   "note": null,
+   "codebook_version": 1,
+   "added": "2026-12-07",
+   "new": true,
+   "reason": "not reviewed yet",
+   "words": 21
+  },
+  {
+   "id": "E-0005",
+   "transcript": "T-02",
+   "participant": "P2",
+   "speaker": "Bob Sample",
+   "timestamp": "00:00:12",
+   "line_start": 7,
+   "line_end": 7,
+   "text": "It felt safer. When it does something wrong there's a concrete step I can point at and fix, instead of digging through a conversation.",
+   "codes": [
+    "trust"
+   ],
+   "kind": "said",
+   "context": null,
+   "note": null,
+   "codebook_version": 1,
+   "added": "2026-12-07",
+   "new": true,
+   "reason": "not reviewed yet",
+   "words": 24
+  },
+  {
+   "id": "E-0006",
+   "transcript": "T-02",
+   "participant": "P2",
+   "speaker": "Bob Sample",
+   "timestamp": "00:00:48",
+   "line_start": 9,
+   "line_end": 9,
+   "text": "That said, for quick questions I still just open chat. Making a plan for a one-line question is overkill.",
+   "codes": [
+    "control.rerun"
+   ],
+   "kind": "said",
+   "context": null,
+   "note": null,
+   "codebook_version": 1,
+   "added": "2026-12-07",
+   "new": true,
+   "reason": "not reviewed yet",
+   "words": 19
+  },
+  {
+   "id": "E-0007",
+   "transcript": "T-02",
+   "participant": "P2",
+   "speaker": "Bob Sample",
+   "timestamp": "00:01:35",
+   "line_start": 13,
+   "line_end": 13,
+   "text": "I trust the summaries more than Alice does, I think. I only opened the PDF when the summary contradicted something I already knew.",
+   "codes": [
+    "control"
+   ],
+   "kind": "said",
+   "context": null,
+   "note": null,
+   "codebook_version": 1,
+   "added": "2026-12-07",
+   "new": true,
+   "reason": "not reviewed yet",
+   "words": 23
+  }
+ ],
+ "changelog": [
+  {
+   "version": 1,
+   "date": "2026-12-07",
+   "change": "codebook created"
+  }
+ ],
+ "inbox": [],
+ "theme_previews": {},
+ "spread": {
+  "themes": [],
+  "per_participant": {
+   "P1": [],
+   "P2": []
+  },
+  "unquoted": [
+   "P1",
+   "P2"
+  ],
+  "warnings": [
+   {
+    "kind": "unquoted",
+    "text": "quoted nowhere: P1, P2"
+   }
+  ]
+ },
+ "memos": "# Analytic memos\n\nDated notes written *during* analysis: hunches, why a code exists, tensions between accounts, alternative readings considered. Braun & Clarke: writing starts in phase 1.\n\n## 2026-12-07\n\n- analysis folder created\n",
+ "transcript_files": {
+  "T-01": {
+   "abs_path": "/fixture/p1/transcript.md",
+   "frames_dir": null
+  },
+  "T-02": {
+   "abs_path": "/fixture/p2/transcript.md",
+   "frames_dir": null
+  }
+ },
+ "applied_logs": [],
+ "recent_applied": [],
+ "generated": "2026-12-07T02:32:48"
+}

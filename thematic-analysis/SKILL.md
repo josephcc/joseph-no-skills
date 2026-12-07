@@ -1,7 +1,7 @@
 ---
 name: thematic-analysis
-description: "Run a rigorous Braun & Clarke thematic analysis over interview and user-study transcripts for an HCI paper, as a negotiated, auditable pipeline: build a codebook interview by interview (the agent codes each new transcript against the codebook so far and proposes candidates for whatever it does not cover; the researcher accepts, merges, or rewrites them in a local review workbench, and drives every decision), apply the finished codebook to every transcript to catalogue every matching quote, develop and negotiate themes, and select the quotes that go in the paper. Every quote is copied from the transcript by script and re-verified, so nothing is hallucinated; coverage over participants, codes, and themes is computed, never estimated. Use whenever the user mentions coding interviews, a codebook, open coding, thematic analysis, affinity diagramming of quotes, themes from a user study, 'review this interview and update the codes', 'which participants said X', or picking participant quotes for a paper, even if they don't name the method. Works on transcripts from watch-recording or any `[HH:MM:SS] Speaker: text` file."
-argument-hint: [analysis folder or transcript(s), plus which operation: code this interview / apply the codebook / develop themes / pick quotes]
+description: "Run a rigorous Braun & Clarke thematic analysis over interview and user-study transcripts for an HCI paper, as a negotiated, auditable pipeline: build a codebook interview by interview (the agent codes each new transcript against the codebook so far and proposes candidates for whatever it does not cover; the researcher accepts, merges, or rewrites them in a local review workbench, and drives every decision), apply the finished codebook to every transcript to catalogue every matching quote, develop and negotiate themes, and select the quotes that go in the paper. Every quote is copied from the transcript by script and re-verified, so nothing is hallucinated; coverage over participants, codes, and themes is computed, never estimated. Use whenever the user mentions coding interviews, a codebook, open coding, thematic analysis, affinity diagramming of quotes, themes from a user study, 'review this interview and update the codes', 'which participants said X', or picking participant quotes for a paper, even if they don't name the method. Also use it to put several researchers in the same analysis live: 'start a collaborative session with 4 people', 'share the workbench', 'code this together with my co-authors', 'give me a link for the others' (it opens the tunnel and prints the one link everyone joins by). Works on transcripts from watch-recording or any `[HH:MM:SS] Speaker: text` file."
+argument-hint: [analysis folder or transcript(s), plus which operation: code this interview / apply the codebook / develop themes / pick quotes / start a shared session]
 allowed-tools: Read, Write, Edit, Grep, Glob, Bash(uv:*), Bash(python3:*), Bash(bun:*), Bash(node:*), Bash(pdftotext:*), Bash(ls:*), Bash(wc:*), Bash(grep:*), Bash(command -v:*)
 ---
 
@@ -583,6 +583,92 @@ the log — `changes` shows it as an acceptance), **reject** (undone), or leave 
 So a pass begins with `changes`, not `inbox`, and you never "apply" something they did — it is
 done; understand it, and follow it where it leads.
 
+**Starting a shared session is yours to do.** When the user asks to work on the analysis with
+other people live ("start a collaborative session with 4 people: Maya, Ravi, Ana, Kai", "share the
+workbench", "give me a link for my co-authors"), run it for them and hand back the link. There is
+one link for everyone and no per-person links: each person types their name when they open it. The
+names in the request are who to expect, not accounts to create.
+
+1. **Settle the folder.** One analysis folder is shared at a time. A share sends that folder's
+   transcripts, extracts and frames to whoever holds the link, through the tunnel provider's
+   servers, so start one only when the user asked for it, and ask which folder if it is not plain.
+2. **Run `share`**, with the user's name as the others should see it (without `--as` it keeps
+   the name from the last session, else the first name from git):
+
+   ```bash
+   uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <analysis-dir> share --as <their name>
+   ```
+
+   It runs the checks `open` runs (and stops on errors: fix them, or `--force` on the user's say),
+   starts the daemon and ngrok, takes a checkpoint, and prints two lines: `The link, for
+   everyone:` and `You stay on:`.
+3. **Give back both lines, whole.** The link ends in a 32-character secret; never shorten it, and
+   never wrap it in prose that breaks it. The user sends the first to the others and opens the
+   second themselves: the host works on `localhost` and does not use the join link. Offer a line
+   they can paste to the group, such as: *Open <the link>, click "Visit Site" on ngrok's page
+   (shown once), then type your name.* When you were given names, ask that each person type theirs
+   as listed, so the log reads like the list. A name someone connected already has is refused, and
+   that person adds an initial.
+4. **Say who has arrived.** `share --status` lists each person as `online` or `away`. Read it
+   against the names you were given and say who is missing, rather than assuming everyone is in.
+5. **End it when they are done.** `share --stop` kills the link, tells every guest's tab, takes a
+   last checkpoint and stops the ngrok it started. If the link went somewhere it should not have,
+   `share --new-link` replaces it and everyone rejoins. The session lasts only while this machine
+   is awake and the daemon runs: if it sleeps, each guest's page says it has lost contact within a
+   minute, keeps what it shows, and carries on by itself when the machine is back.
+
+```bash
+uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <analysis-dir> share            # the link; --as NAME sets the host's name
+uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <analysis-dir> share --status   # who is here, and the month's tunnel count
+uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <analysis-dir> share --stop     # ends it: the link dies, a last checkpoint is taken
+```
+
+**When there is no tunnel**, `share` still opens the session, prints `No tunnel yet`, and says
+what it found. Running `share` again later attaches the tunnel to the same session. Tell the user
+which of these it is and what to do; the first two are theirs to do once.
+
+- **`ngrok is not on PATH`.** They install it and sign in, once: `brew install ngrok`, a free
+  account at ngrok.com, then `ngrok config add-authtoken <token>` with the token from their
+  dashboard. The token is theirs to paste into their own terminal: do not ask them to send it to
+  you, and do not read ngrok's config file.
+- **`ngrok exited (code N)`.** The end of `/tmp/ta-workbench-ngrok.log` says why in ngrok's own
+  words: most often no authtoken, or another ngrok already running on a free account (one agent
+  at a time). They fix that, and you run `share` again.
+- **Another tunnel** (cloudflared, a Tailscale funnel, an ngrok they started by hand). They point
+  it at the port in `You stay on:`; an ngrok already running to that port is found by `share`
+  itself, and for anything else you pass its public address:
+
+  ```bash
+  uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <analysis-dir> share --url https://<the tunnel's public address>
+  ```
+
+- **`the workbench daemon that is running predates shared sessions`.** Stop it with
+  `uv run ~/.claude/skills/thematic-analysis/scripts/ta.py -d <analysis-dir> serve --stop` and run
+  `share` again; it starts the current one.
+
+**In a shared session, every researcher's gesture is a decision.** Each person who opens the link
+types a name, and that name signs everything they do. Guests see only the shared folder, and never
+the Agent panel, the editor, or a path on the host's machine.
+What changes for you:
+
+- **`changes` names a person on each line** (`[Maya]` where it said `[user]`; rows carry `who`).
+  A decision by any of the researchers is a decision: treat it as you treat the host's, and when
+  two of them pulled a code in different directions, say so in the round document rather than
+  picking a side.
+- **A thread is from someone.** `inbox` shows who wrote each note; address your reply to them.
+  Guests cannot prompt you; a thread is how they ask.
+- **A rejected proposal leaves a record** in `reviews/<date>-rejected.jsonl`, with who rejected it.
+- **`apply` and a coding pass hold the lock while everyone waits.** During a live session, say so
+  before starting one, and prefer the gaps.
+- **There is a way back.** The daemon takes a checkpoint when sharing starts, every five minutes
+  in which something changed, and when it stops; `checkpoint` takes one by hand, and
+  `checkpoint --restore <stamp>` puts the folder back (after saving the present). A restore is one
+  more row in the applied log, never a rewind of it. Offer it when someone says "that merge was a
+  mistake" and more has happened since than an inverse operation would cleanly undo; otherwise
+  propose the inverse operation.
+- On ngrok's free plan the tunnel is metered (1 GB and 20,000 requests a month). `share --status`
+  prints the daemon's count; `share --no-frames` keeps screen frames from guests when it is tight.
+
 **Propose as an operation, argue in prose.** Anything the script can do — merge, reparent, split,
 accept, retire, recode, select a quote — is staged with `ta.py stage` so the decision happens where
 the evidence is. Anything that needs judgement — why this code exists, what the theme means, which
@@ -673,10 +759,18 @@ ta.py exec --op '{...}'                          # carry out an operation at onc
 ta.py stage --op '{"op": "merge-code", ...}'      # propose an operation for them to accept
 ta.py reply op-0031 "..."                        # answer a comment thread (they resolve it)
 ta.py bundle · transcript T-01 --json            # the payloads the workbench reads
+
+# a shared session (several researchers in one workbench, through a tunnel)
+ta.py share [--as NAME] [--url https://…] [--no-frames] [--new-link]   # open it and print the one link
+ta.py share --status | --stop                    # who is here and the tunnel count · end it
+ta.py checkpoint [--why "..."] | --list | --restore STAMP   # a copy of the data files under ~/.ta-workbench · put one back
+ta.py reject op-0031 [--who NAME]                # drop a staged proposal, on the record (what the daemon runs for the reject button)
 ```
 
 Tests: `cd ~/.claude/skills/thematic-analysis && uv run --with pytest --with pyyaml python -m pytest tests -q`
-(102) and `cd ~/.claude/skills/thematic-analysis/app && bun run test` (51). They pin quote copying,
+(147) and `cd ~/.claude/skills/thematic-analysis/app && bun run test` (191); the shared session adds
+`bun run test:daemon` (17, a real daemon on a fixture folder) and `bun run soak` (five people at
+once through a local stand-in for the tunnel). They pin quote copying,
 verbatim verification, speaker attribution, the two-level rule, duplicate detection, staleness, the
 markdown quote check, the operation schema, `apply`'s cascades and refusals, the reviewed-state
 computation (by codebook revision), span segmentation, the pending overlay, `exec` and the applied

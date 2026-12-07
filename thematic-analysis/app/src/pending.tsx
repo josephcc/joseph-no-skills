@@ -6,6 +6,7 @@
 // of mind is a new operation, which is why the drawer says who staged what.
 import { describe, isThread } from './ops';
 import { proposalArgs } from './inspector/proposed-theme';
+import { signer } from './threads';
 import type { Op, ThemePreview } from './types';
 
 /** A thread row: opens the extract, code or theme the comment is about, and resolves it in place.
@@ -18,7 +19,7 @@ function ThreadRow({ o, replies, onOpen, onResolve }: { o: Op; replies: number; 
         <span className="wb-op-text">{describe(o)}</span>
       </button>
       <span className="wb-op-meta">
-        <span className={`wb-op-by wb-by-${o.by}`}>{o.by}</span>
+        <span className={`wb-op-by wb-by-${o.by}`}>{signer(o)}</span>
         {replies > 0 && (
           <span className="wb-op-note">
             {replies} repl{replies === 1 ? 'y' : 'ies'}
@@ -47,7 +48,7 @@ function Row({ o, onUndo, onAccept, onOpen }: { o: Op; onUndo: (id: string) => v
         <span className="wb-op-text">{describe(o)}</span>
       </button>
       <span className="wb-op-meta">
-        <span className={`wb-op-by wb-by-${o.by}`}>{o.by}</span>
+        <span className={`wb-op-by wb-by-${o.by}`}>{signer(o)}</span>
         {o.note && <span className="wb-op-note">{o.note}</span>}
         <span className="wb-op-actions">
           {proposal && onAccept && (
@@ -100,7 +101,7 @@ function ThemeProposalRow({ o, preview, onUndo, onAccept, onOpen }: {
         </span>
       </button>
       <span className="wb-op-meta">
-        <span className={`wb-op-by wb-by-${o.by}`}>{o.by}</span>
+        <span className={`wb-op-by wb-by-${o.by}`}>{signer(o)}</span>
         {o.note && <span className="wb-op-note">{o.note}</span>}
         <span className="wb-op-actions">
           <button className="wb-btn wb-btn-primary wb-tiny" disabled={stuck} title="create this theme now, with its codes, as your decision" onClick={() => onAccept(o.id)}>
@@ -129,7 +130,9 @@ export function PendingDrawer({ ops, previews = {}, onUndo, onAccept, onAcceptAl
   /** Resolve a thread from the drawer, without hunting for its card. */
   onResolve: (id: string) => void;
   onClose: () => void;
-  applyHint: string;
+  /** The terminal command the agent runs. Absent on a guest's page: it names the host's folder, and a
+   *  guest has no terminal on that machine anyway. */
+  applyHint?: string;
   /** Hand the pass back without leaving the page: sends "review my feedback" to the embedded agent. */
   onAskReview?: () => void;
 }) {
@@ -182,9 +185,15 @@ export function PendingDrawer({ ops, previews = {}, onUndo, onAccept, onAcceptAl
             )}
           </ul>
           <p className="wb-muted wb-apply-hint">
-            <b>accept</b> carries a proposal out now, as your decision; <b>reject</b> drops it. One you leave standing is applied when you
-            hand the pass back and the agent runs:
-            <code>{applyHint}</code>
+            <b>accept</b> carries a proposal out now, as your decision; <b>reject</b> drops it.
+            {applyHint ? (
+              <>
+                {' '}One you leave standing is applied when you hand the pass back and the agent runs:
+                <code>{applyHint}</code>
+              </>
+            ) : (
+              ' One you leave standing is applied on the agent’s next pass.'
+            )}
           </p>
         </>
       )}
@@ -197,7 +206,13 @@ export function PendingDrawer({ ops, previews = {}, onUndo, onAccept, onAcceptAl
             ))}
           </ul>
           <p className="wb-muted wb-apply-hint">
-            These wait for the agent; it runs <code>{applyHint}</code> on the next pass.
+            {applyHint ? (
+              <>
+                These wait for the agent; it runs <code>{applyHint}</code> on the next pass.
+              </>
+            ) : (
+              'These wait for the agent’s next pass.'
+            )}
           </p>
         </>
       )}
