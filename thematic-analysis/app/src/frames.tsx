@@ -27,28 +27,24 @@ export function frameAt(frames: FrameRow[], ts: string | null): FrameRow | null 
   return best ?? frames[0];
 }
 
-export function FramePeek({ dir, t, frames, ts, onOpen, inline = false }: {
+export function FramePeek({ dir, t, frames, ts, onOpen }: {
   dir: string;
   t: string;
   frames: FrameRow[];
   ts: string | null;
-  onOpen: (file: string) => void;
-  /** inline: always visible (the inspector). Otherwise it appears on hovering a timestamp. */
-  inline?: boolean;
+  /** An inline preview opens the lightbox itself. A hover preview belongs to the timestamp button. */
+  onOpen?: (file: string) => void;
 }) {
   const f = useMemo(() => frameAt(frames, ts), [frames, ts]);
   if (!f) return null;
+  const preview = <img src={frameUrl(dir, t, { file: f.file })} alt={`screen at ${f.timestamp}`} loading="lazy" />;
   return (
-    <span className={`wb-peek ${inline ? 'wb-peek-inline' : ''}`}>
-      <img
-        src={frameUrl(dir, t, { file: f.file })}
-        alt={`screen at ${f.timestamp}`}
-        loading="lazy"
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpen(f.file);
-        }}
-      />
+    <span className={`wb-peek ${onOpen ? 'wb-peek-inline' : ''}`}>
+      {onOpen ? (
+        <button type="button" className="wb-frame-open" aria-label={`Open screen at ${f.timestamp}`} onClick={() => onOpen(f.file)}>
+          {preview}
+        </button>
+      ) : preview}
       <span className="wb-peek-meta">
         {f.timestamp} · {f.file}
         {ts && f.timestamp !== ts ? ` (nearest before ${ts})` : ''}

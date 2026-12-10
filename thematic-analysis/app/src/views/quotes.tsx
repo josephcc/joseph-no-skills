@@ -11,7 +11,7 @@ import { FramePeekAt } from '../frames';
 import { ThemeInspector } from '../inspector/theme';
 import { draft } from '../ops';
 import { themeWithPatch } from '../overlay';
-import { snapToWords } from '../spans';
+import { WordRangePicker } from '../word-range-picker';
 import type { Nav } from '../app';
 import type { Workbench } from '../store';
 import type { Extract, Op } from '../types';
@@ -437,20 +437,6 @@ function TrimPane({ extract, existing, onSubmit, onCancel }: {
   onSubmit: (start: number, end: number) => void;
   onCancel: () => void;
 }) {
-  const [range, setRange] = useState<{ start: number; end: number } | null>(null);
-  const capture = () => {
-    const sel = window.getSelection();
-    const host = document.getElementById('trim-source');
-    if (!sel || sel.isCollapsed || !host || !host.contains(sel.anchorNode)) return;
-    const r = sel.getRangeAt(0);
-    const before = r.cloneRange();
-    before.selectNodeContents(host);
-    before.setEnd(r.startContainer, r.startOffset);
-    const start = before.toString().length;
-    const snapped = snapToWords(extract.text, start, start + r.toString().length);
-    setRange(snapped);
-  };
-  const preview = range ? extract.text.slice(range.start, range.end) : existing ?? '';
   return (
     <div className="wb-inspector">
       <h3>Trim {extract.id} for inline use</h3>
@@ -458,23 +444,14 @@ function TrimPane({ extract, existing, onSubmit, onCancel }: {
         Select the words that go in the sentence. The script cuts them out of the stored extract, so the quote is still transcript text and
         the full extract stays untouched.
       </p>
-      <blockquote id="trim-source" className="wb-insp-quote" onMouseUp={capture}>
-        {extract.text}
-      </blockquote>
-      {preview && (
-        <div className="wb-field">
-          <label>the quote as it would read ({preview.trim().split(/\s+/).length} words)</label>
-          <blockquote className="wb-trim-preview">{preview}</blockquote>
-        </div>
-      )}
-      <div className="wb-actions">
-        <button className="wb-btn wb-btn-primary" disabled={!range} onClick={() => range && onSubmit(range.start, range.end)}>
-          trim it
-        </button>
-        <button className="wb-btn wb-btn-ghost" onClick={onCancel}>
-          cancel
-        </button>
-      </div>
+      <WordRangePicker
+        key={extract.id + extract.text}
+        text={extract.text}
+        existing={existing}
+        submitLabel="trim it"
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+      />
     </div>
   );
 }

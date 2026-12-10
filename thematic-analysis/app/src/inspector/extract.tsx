@@ -3,61 +3,76 @@
 // Every control here stages one typed operation. That is the whole point of the
 // workbench: "should be `trust.stakes`, and the kind is `said` not `intent`" stops being
 // prose the agent has to parse and becomes two operations it can apply.
-import { useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { CodePicker } from '../codepicker';
 import { FramePeek } from '../frames';
 import { Md } from '../md';
-import { KIND_GLYPH, familyIndex } from '../codes';
+import { KIND_GLYPH, byId, familyIndex } from '../codes';
 import { draft } from '../ops';
 import { CommentComposer, ThreadCard, threadsFor } from '../threads';
-import type { Code, Extract, FrameRow, Op, Kind } from '../types';
+import type { Extract, Kind, TranscriptPayload } from '../types';
 import type { Workbench } from '../store';
 
 const KINDS: Kind[] = ['said', 'did', 'intent'];
 
+export function ExtractVerification({ extract, wb }: { extract: Extract & { dropped: boolean }; wb: Workbench }) {
+  if (!extract.new) return null;
+  return (
+    <>
+      <span className="wb-new" title={extract.reason ?? undefined}>new</span>
+      <button
+        type="button"
+        className="wb-btn wb-btn-ghost wb-tiny"
+        aria-label={`Verify quote ${extract.id}`}
+        disabled={extract.dropped}
+        onClick={() => wb.stage(draft('mark-reviewed', null, { extracts: [extract.id] }))}
+      >
+        Verify
+      </button>
+    </>
+  );
+}
+
 export function ExtractInspector({
-  dir, extract, codes, allCodes, wb, frames, transcriptId, onJumpToCode, onRetrim, retrimming, onOpenFrame, dropped, pending,
+  dir, extract, wb, transcript, view, onJumpToCode, onOpenFrame, children,
 }: {
   dir: string;
-  extract: Extract;
-  codes: Record<string, Code>;
-  allCodes: Code[];
+  extract: Extract & { dropped: boolean };
   wb: Workbench;
-  frames: FrameRow[];
-  transcriptId: string;
+  transcript: TranscriptPayload | null;
+  view: 'transcript' | 'codebook';
   onJumpToCode: (id: string) => void;
-  onRetrim: () => void;
-  retrimming: boolean;
   onOpenFrame: (file: string) => void;
-  dropped: boolean;
-  pending: Op[];
+  /** Boundary editing uses the turn already on screen in Transcript, or the inline turn in Codebook. */
+  children: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const [context, setContext] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [star, setStar] = useState<string | null>(null);
   const [confirmDrop, setConfirmDrop] = useState(false);
-  const hues = familyIndex(allCodes);
+  const allCodes = wb.bundle!.codes;
+  const codes = useMemo(() => transcript?.codes ?? byId(allCodes), [transcript?.codes, allCodes]);
+  const hues = useMemo(() => familyIndex(allCodes), [allCodes]);
+  const frames = transcript?.frames.frames;
+  const hints = extract.hints ?? transcript?.extracts.find((e) => e.id === extract.id)?.hints;
+  const pending = wb.patch.extracts[extract.id]?.ops.length ?? 0;
   const threads = threadsFor(wb.inbox, extract.id);
   const stage = wb.stage;
 
   return (
-    <div className={`wb-inspector ${dropped ? 'wb-dropped' : ''}`}>
+    <div className={`wb-inspector ${extract.dropped ? 'wb-dropped' : ''}`}>
       <header className="wb-insp-head">
         <span className="wb-op-id">{extract.id}</span>
         <span className="wb-insp-who">
           {extract.participant} · {extract.timestamp ?? '—'} · {extract.words} words
         </span>
-        {extract.new && (
-          <span className="wb-new" title={extract.reason ?? ''}>
-            new
-          </span>
-        )}
-        {pending.length > 0 && <span className="wb-staged">{pending.length} staged</span>}
+        <ExtractVerification extract={extract} wb={wb} />
+        {pending > 0 && <span className="wb-staged">{pending} staged</span>}
       </header>
 
-      {dropped && <p className="wb-warn">Dropping…</p>}
-      {extract.reason && <p className="wb-muted wb-why-new">{extract.reason}</p>}
+      {extract.dropped && <p className="wb-warn">Dropping…</p>}
+      {extract.new && extract.reason && <p className="wb-muted wb-why-new">{extract.reason}</p>}
 
       <blockquote className="wb-insp-quote">{extract.text}</blockquote>
 
@@ -68,7 +83,7 @@ export function ExtractInspector({
             <button
               key={k}
               className={`wb-seg-btn ${extract.kind === k ? 'wb-seg-on' : ''}`}
-              title={`${k} — press ${i + 1}`}
+              title={view === 'transcript' ? `${k} — press ${i + 1}` : k}
               onClick={() => stage(draft('set-kind', extract.id, { kind: k }))}
             >
               {KIND_GLYPH[k]} {k}
@@ -90,15 +105,19 @@ export function ExtractInspector({
               </button>
               <button
                 className="wb-token-x"
-                title="remove this code"
-                onClick={() => stage(draft('recode', extract.id, { remove: [cid] }))}
+                title={`Remove ${cid} from ${extract.id}`}
+                aria-label={`Remove ${cid} from ${extract.id}`}
+                onClick={() => {
+                  if (extract.codes.length === 1) setConfirmDrop(true);
+                  else stage(draft('recode', extract.id, { remove: [cid] }));
+                }}
               >
                 ×
               </button>
             </span>
           ))}
           {!adding && (
-            <button className="wb-btn wb-btn-ghost wb-add-code" onClick={() => setAdding(true)} title="add a code (press /)">
+            <button className="wb-btn wb-btn-ghost wb-add-code" onClick={() => setAdding(true)} title="add a code">
               + code
             </button>
           )}
@@ -169,30 +188,16 @@ export function ExtractInspector({
         />
       </div>
 
-      {frames.length > 0 && (
+      {frames && frames.length > 0 && extract.timestamp && (
         <div className="wb-field">
           <label>the screen as they spoke</label>
-          <FramePeek dir={dir} t={transcriptId} frames={frames} ts={extract.timestamp} onOpen={onOpenFrame} inline />
-          <p className="wb-muted">
-            Hover any timestamp in the transcript for its frame; click for full screen. Nothing is verified for you.
-          </p>
+          <FramePeek dir={dir} t={extract.transcript} frames={frames} ts={extract.timestamp} onOpen={onOpenFrame} />
         </div>
       )}
 
       <div className="wb-field">
         <label>span</label>
-        <button
-          className={`wb-btn ${retrimming ? 'wb-btn-primary' : 'wb-btn-ghost'}`}
-          onClick={onRetrim}
-          title="select the words inside this turn, then re-trim"
-        >
-          {retrimming ? 'selecting the new boundary…' : 'adjust the boundary'}
-        </button>
-        <p className="wb-muted">
-          {retrimming
-            ? 'Now select the words to keep, inside this extract’s own turn. The button in the bar at the bottom applies it.'
-            : 'Select the words in the turn and re-trim: the text is cut out of the transcript by the script, never retyped.'}
-        </p>
+        {children}
       </div>
 
       <div className="wb-field">
@@ -201,37 +206,43 @@ export function ExtractInspector({
           <p className="wb-star-on">
             ★ {extract.highlight}{' '}
             <button className="wb-btn wb-btn-ghost" onClick={() => stage(draft('highlight', extract.id, { reason: '' }))}>
-              clear
+              Unstar
             </button>
           </p>
         ) : star === null ? (
-          <button className="wb-btn wb-btn-ghost" onClick={() => setStar('')} title="press s">
+          <button className="wb-btn wb-btn-ghost" onClick={() => setStar('')}>
             ★ flag this quote
           </button>
         ) : (
-          <div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const reason = star.trim();
+              if (reason && await stage(draft('highlight', extract.id, { reason }))) setStar(null);
+            }}
+          >
             <input
               className="wb-input"
               autoFocus
+              aria-label="Why this quote is paper-worthy"
               placeholder="why it struck you"
               value={star}
               onChange={(e) => setStar(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && star.trim()) {
-                  stage(draft('highlight', extract.id, { reason: star.trim() }));
-                  setStar(null);
-                }
                 if (e.key === 'Escape') setStar(null);
               }}
             />
-            <p className="wb-muted">Highlights surface above the per-theme selections in the quote bank.</p>
-          </div>
+            <div className="wb-actions">
+              <button className="wb-btn wb-btn-primary" type="submit" disabled={!star.trim()}>Star quote</button>
+              <button className="wb-btn wb-btn-ghost" type="button" onClick={() => setStar(null)}>Cancel</button>
+            </div>
+          </form>
         )}
       </div>
 
-      {extract.hints && extract.hints.length > 0 && (
+      {hints && hints.length > 0 && (
         <ul className="wb-hints">
-          {extract.hints.map((h, i) => (
+          {hints.map((h, i) => (
             <li key={i} className={`wb-hint wb-hint-${h.kind}`}>
               ⚠ {h.text}
             </li>
@@ -246,18 +257,18 @@ export function ExtractInspector({
             <button
               className="wb-btn wb-btn-danger"
               onClick={() => {
-                stage(draft('drop', extract.id, {}, 'dropped in the transcript review'));
+                stage(draft('drop', extract.id, {}, `dropped in the ${view} review`));
                 setConfirmDrop(false);
               }}
             >
               Drop it
             </button>
-            <button className="wb-btn wb-btn-ghost" onClick={() => setConfirmDrop(false)}>
+            <button className="wb-btn wb-btn-ghost" autoFocus onClick={() => setConfirmDrop(false)}>
               Keep
             </button>
           </>
         ) : (
-          <button className="wb-btn wb-btn-ghost" onClick={() => setConfirmDrop(true)} title="press x">
+          <button className="wb-btn wb-btn-ghost" onClick={() => setConfirmDrop(true)}>
             drop this extract
           </button>
         )}
@@ -277,7 +288,7 @@ export function ExtractInspector({
         ))}
         <CommentComposer
           label="ask about this coding"
-          onSubmit={(text) => stage({ op: 'comment', target: extract.id, args: { text }, view: 'transcript', by: 'user' })}
+          onSubmit={(text) => stage({ op: 'comment', target: extract.id, args: { text }, view, by: 'user' })}
         />
       </div>
     </div>

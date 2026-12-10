@@ -76,6 +76,21 @@ describe('pendingPatch', () => {
     expect(p.extracts['E-3']).toBeUndefined();
   });
 
+  it('verifies just the named quote in a code shared by two extracts', () => {
+    const rows = [extract('E-1'), extract('E-2')];
+    const p = pendingPatch([op({ op: 'mark-reviewed', args: { extracts: ['E-1'] } })], rows);
+    expect(rows.map((e) => withPatch(e, p.extracts[e.id]).new)).toEqual([false, true]);
+  });
+
+  it.each(['worth quoting', ''])('counts a researcher’s star change as a review, including clearing it (%s)', (reason) => {
+    const rows = [extract('E-1'), extract('E-2')];
+    const p = pendingPatch([
+      op({ op: 'highlight', target: 'E-1', args: { reason } }),
+      op({ op: 'highlight', target: 'E-2', by: 'agent', args: { reason } }),
+    ], rows);
+    expect(rows.map((e) => withPatch(e, p.extracts[e.id]).new)).toEqual([false, true]);
+  });
+
   it('ignores threads and replies', () => {
     const p = pendingPatch(
       [op({ op: 'comment', target: 'E-1', args: { text: 'really?' } }), op({ op: 'reply', target: 'op-0001', args: { text: 'yes' } })],

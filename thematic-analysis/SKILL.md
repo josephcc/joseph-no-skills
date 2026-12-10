@@ -284,9 +284,9 @@ its first `mark-coded` turns the pending edits into the next version.
 
 **6. Keep the flagged moments.** When a passage turns out to belong in the paper (the system
 predicting an unpublished result, a sceptic being convinced), flag it:
-`recode E-0042 --highlight "<why>"` — or the user presses ★ in the transcript view. Highlights are
-not selections; they surface at the top of the quote bank and of the Quotes view's bank, so the
-theme round starts from the moments that struck the researcher while coding.
+`recode E-0042 --highlight "<why>"`. The researcher can also star or unstar a quote in its
+inspector in Transcript or Codebook. Flagged quotes surface at the top of the quote bank
+and of the Quotes view's bank for consideration during theme selection.
 
 `codebook.yaml` is the source of truth and everything under `reports/` is a rendering of it. A
 comment the user leaves on a *generated* file (`reports/codebook.md`, an annotated transcript) is
@@ -313,7 +313,10 @@ command says how many of them there are, and those have to be read.
 
 Do a **code-consistency review** in the same pass: pick a code and read every extract under it,
 grouped by participant, with the definition on top (the Codebook view's detail pane, or
-`ta.py collate <code>`). That read is the check on whether the definition was applied the same way
+`ta.py collate <code>`). In the Codebook, **Review quote** opens the Transcript inspector inline,
+where the researcher can change codes, inspect the screen recording’s frames, and adjust the
+quote’s boundary in its original turn. **Verify** clears the `new` badge for that extract.
+That read is the check on whether the definition was applied the same way
 in interview nine as in interview two — the reflexive-TA answer to the question inter-rater
 reliability is usually asked to settle. Where it was not, `recode` the strays or sharpen the
 `include`/`exclude` clause and let `stale` send you back.

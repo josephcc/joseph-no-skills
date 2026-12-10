@@ -262,6 +262,7 @@ kbd { background: var(--asta-cream); border: 1px solid var(--border); border-bot
 .wb-tool-frames { color: var(--muted); font-size: 0.78rem; }
 .wb-peek { display: none; }
 .wb-peek-inline { display: block; position: static; }
+.wb-frame-open { display: block; max-width: 100%; border: 0; padding: 0; background: none; cursor: zoom-in; }
 .wb-peek-inline img { width: 100%; max-width: 100%; }
 .wb-ts:hover .wb-peek, .wb-ts:focus-visible .wb-peek { display: block; position: absolute; z-index: 40; top: 1.2rem; left: 0; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 4px; }
 .wb-peek img { display: block; width: 420px; max-width: 46vw; border-radius: 4px; cursor: zoom-in; }
@@ -352,13 +353,14 @@ kbd { background: var(--asta-cream); border: 1px solid var(--border); border-bot
 .wb-kindbar { font-size: 0.5rem; color: var(--asta-teal-60); letter-spacing: -1px; }
 .wb-tpick { flex: none; }
 .wb-collate { margin-top: 0.8rem; }
-.wb-collate-group ul, .wb-cov-list, .wb-theme-extracts, .wb-tension-list, .wb-split-list, .wb-changelog, .wb-rqs { list-style: none; margin: 0; padding: 0; }
+.wb-collate-group > ul, .wb-cov-list, .wb-theme-extracts, .wb-tension-list, .wb-split-list, .wb-changelog, .wb-rqs { list-style: none; margin: 0; padding: 0; }
 /* Meta on one line, the quote on its own. It was a six-column grid, which works until a row
    carries three long code ids: `auto` tracks take max-content, the chips win the width, and the
    `1fr` quote collapses to its longest word — a column of one-word lines. Same shape as
    .wb-theme-extracts below, which never had the problem. */
 .wb-cl-row { display: flex; flex-wrap: wrap; gap: 0.15rem 0.35rem; align-items: baseline; font-size: 0.8rem; padding: 0.25rem 0.2rem; border-bottom: 1px solid var(--asta-cream); }
 .wb-cl-row.wb-dropped { opacity: 0.5; text-decoration: line-through; }
+.wb-cl-review { flex: 1 1 100%; min-width: 0; }
 .wb-cl-text { flex: 1 1 100%; min-width: 0; line-height: 1.45; }
 .wb-cl-codes { display: flex; flex-wrap: wrap; gap: 0.15rem; min-width: 0; }
 .wb-cl-p { font-weight: 700; color: var(--asta-teal); font-size: 0.72rem; }

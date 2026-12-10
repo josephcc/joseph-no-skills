@@ -5,16 +5,20 @@
 // two names — and a linear document can only show one code at a time. Here the tree
 // carries prevalence and the duplicate flags, the detail pane is `collate` with the
 // definition on top, and the moves are drags rather than options in a question.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { KIND_GLYPH, extractsForCode, familyIndex, health } from '../codes';
 import { codeWithPatch, withPatch } from '../overlay';
 import { draft } from '../ops';
 import { CodeInspector } from '../inspector/code';
+import { ExtractInspector, ExtractVerification } from '../inspector/extract';
+import { FrameLightbox } from '../frames';
+import { useTranscript } from '../store';
+import { WordRangePicker } from '../word-range-picker';
 import { Compare } from './compare';
 import { OverlapView } from './overlap';
 import type { Nav } from '../app';
 import type { Workbench } from '../store';
-import type { Code, Extract } from '../types';
+import type { Code, Extract, TranscriptPayload } from '../types';
 
 const ORDER_KEY = 'ta-workbench:codebook-order';
 
@@ -72,6 +76,8 @@ export function CodebookView({ dir, wb, nav }: { dir: string; wb: Workbench; nav
   );
   const directExtracts = selectedExtracts.filter((e) => e.codes.includes(selected?.id ?? ''));
   const childExtracts = selectedExtracts.filter((e) => !e.codes.includes(selected?.id ?? ''));
+  const reviewing = mode === 'structure' && !other ? selectedExtracts.find((e) => e.id === nav.e) : undefined;
+  const { payload, error } = useTranscript(wb, dir, reviewing?.transcript ?? null);
 
   // A child is shown by the part after its parent's prefix — but only when it has one. A
   // code whose reparenting is still staged keeps its old top-level id, and a child whose id
@@ -86,12 +92,12 @@ export function CodebookView({ dir, wb, nav }: { dir: string; wb: Workbench; nav
   };
 
   const showPair = (a: string, b: string) => {
-    nav.go({ c: a });
+    nav.go({ c: a, e: null });
     setCompare(b);
     setMode('structure');
   };
   const showCode = (id: string) => {
-    nav.go({ c: id });
+    nav.go({ c: id, e: null });
     setCompare(null);
     setMode('structure');
   };
@@ -109,6 +115,18 @@ export function CodebookView({ dir, wb, nav }: { dir: string; wb: Workbench; nav
         overlap
       </button>
     </span>
+  );
+
+  const quoteReview = reviewing && (
+    <CodebookQuoteReview
+      key={reviewing.id}
+      dir={dir}
+      wb={wb}
+      extract={withPatch(reviewing, wb.patch.extracts[reviewing.id])}
+      transcript={payload}
+      error={error}
+      onJumpToCode={showCode}
+    />
   );
 
   if (mode === 'overlap') {
@@ -175,7 +193,7 @@ export function CodebookView({ dir, wb, nav }: { dir: string; wb: Workbench; nav
                 onDragOver={(e) => drag && depth === 0 && e.preventDefault()}
                 onDrop={() => depth === 0 && drop(code.id)}
               >
-                <button className="wb-tnode-btn" onClick={() => nav.go({ c: code.id })} title={code.definition}>
+                <button className="wb-tnode-btn" onClick={() => nav.go({ c: code.id, e: null })} title={code.definition}>
                   <span className="wb-tnode-line1">
                     <span className="wb-swatch" style={{ ['--hue' as string]: hues[code.id] ?? 0 }} />
                     {code.status === 'candidate' && <span className="wb-cand" title="candidate">◦</span>}
@@ -268,7 +286,9 @@ export function CodebookView({ dir, wb, nav }: { dir: string; wb: Workbench; nav
               hues={hues}
               wb={wb}
               empty="nothing is coded to the parent directly."
-            />
+            >
+              {quoteReview}
+            </ExtractList>
             {childExtracts.length > 0 && (
               <ExtractList
                 title="Coded to its children"
@@ -277,7 +297,9 @@ export function CodebookView({ dir, wb, nav }: { dir: string; wb: Workbench; nav
                 hues={hues}
                 wb={wb}
                 empty=""
-              />
+              >
+                {quoteReview}
+              </ExtractList>
             )}
           </>
         ) : (
@@ -318,13 +340,14 @@ export function CodebookView({ dir, wb, nav }: { dir: string; wb: Workbench; nav
   );
 }
 
-function ExtractList({ title, extracts, nav, hues, wb, empty }: {
+function ExtractList({ title, extracts, nav, hues, wb, empty, children }: {
   title: string;
   extracts: Extract[];
   nav: Nav;
   hues: Record<string, number>;
   wb: Workbench;
   empty: string;
+  children: ReactNode;
 }) {
   const byP = new Map<string, Extract[]>();
   for (const e of extracts) byP.set(e.participant, [...(byP.get(e.participant) ?? []), e]);
@@ -348,6 +371,7 @@ function ExtractList({ title, extracts, nav, hues, wb, empty }: {
               // made from and the only evidence is a toast that has already gone.
               const e = withPatch(raw, wb.patch.extracts[raw.id]);
               const shown = [...new Set([...raw.codes, ...e.codes])];
+              const expanded = nav.e === e.id;
               return (
               <li key={e.id} className={`wb-cl-row ${e.dropped ? 'wb-dropped' : ''}`}>
                 <button className="wb-op-id" title="open this in its transcript" onClick={() => nav.go({ view: 'transcript', t: e.transcript, e: e.id })}>
@@ -402,8 +426,22 @@ function ExtractList({ title, extracts, nav, hues, wb, empty }: {
                   </span>
                 )}
                 {e.highlight && <span className="wb-echip-star" title={e.highlight}>★</span>}
-                {e.new && <span className="wb-new">new</span>}
-                <span className="wb-cl-text">{e.text}</span>
+                {!expanded && <ExtractVerification extract={e} wb={wb} />}
+                <button
+                  type="button"
+                  className="wb-btn wb-btn-ghost wb-tiny"
+                  aria-expanded={expanded}
+                  aria-controls={expanded ? `review-${e.id}` : undefined}
+                  aria-label={`${expanded ? 'Close review of' : 'Review quote'} ${e.id}`}
+                  onClick={() => nav.go({ e: expanded ? null : e.id, t: e.transcript })}
+                >
+                  {expanded ? 'Close review' : 'Review quote'}
+                </button>
+                {expanded ? (
+                  <div className="wb-cl-review" id={`review-${e.id}`}>{children}</div>
+                ) : (
+                  <span className="wb-cl-text">{e.text}</span>
+                )}
               </li>
               );
             })}
@@ -411,6 +449,55 @@ function ExtractList({ title, extracts, nav, hues, wb, empty }: {
         </div>
       ))}
     </section>
+  );
+}
+
+function CodebookQuoteReview({ dir, wb, extract, transcript, error, onJumpToCode }: {
+  dir: string;
+  wb: Workbench;
+  extract: Extract & { dropped: boolean };
+  transcript: TranscriptPayload | null;
+  error: string | null;
+  onJumpToCode: (id: string) => void;
+}) {
+  const [frame, setFrame] = useState<string | null>(null);
+  const [trimming, setTrimming] = useState(false);
+  const turn = transcript?.turns.find((t) => t.line <= extract.line_start && extract.line_start <= t.end_line);
+  return (
+    <>
+      <ExtractInspector
+        dir={dir}
+        wb={wb}
+        view="codebook"
+        extract={extract}
+        transcript={transcript}
+        onJumpToCode={onJumpToCode}
+        onOpenFrame={setFrame}
+      >
+        {!turn ? (
+          <p className={error ? 'wb-error' : 'wb-muted'}>{error ?? (transcript ? 'Source turn unavailable.' : 'Loading source turn…')}</p>
+        ) : trimming ? (
+          <>
+            <p className="wb-muted">Select the words to keep in the original turn.</p>
+            <WordRangePicker
+              key={turn.text}
+              text={turn.text}
+              submitLabel="Apply boundary"
+              onCancel={() => setTrimming(false)}
+              onSubmit={async (start, end) => {
+                const applied = await wb.stage(draft('retrim', extract.id, { start, end, turn_line: turn.line }));
+                if (applied) setTrimming(false);
+              }}
+            />
+          </>
+        ) : (
+          <button className="wb-btn wb-btn-ghost" onClick={() => setTrimming(true)}>adjust the boundary</button>
+        )}
+      </ExtractInspector>
+      {frame && transcript && (
+        <FrameLightbox dir={dir} t={extract.transcript} frames={transcript.frames.frames} file={frame} onClose={() => setFrame(null)} />
+      )}
+    </>
   );
 }
 

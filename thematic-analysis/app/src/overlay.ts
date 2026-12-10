@@ -131,6 +131,7 @@ export function pendingPatch(inbox: Op[], extracts: Extract[]): Patch {
       case 'highlight': {
         const p = ex(t);
         p.highlight = a.reason ? String(a.reason) : null;
+        if (o.by === 'user') p.reviewed = true;
         p.ops.push(o);
         break;
       }

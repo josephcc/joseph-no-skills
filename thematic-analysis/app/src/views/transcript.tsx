@@ -368,7 +368,7 @@ export function TranscriptView({ dir, wb, nav, host }: { dir: string; wb: Workbe
                     >
                       [{turn.timestamp ?? '—'}]
                       <span className="wb-ts-mark" aria-hidden="true">▣</span>
-                      <FramePeek dir={dir} t={t.id} frames={frames} ts={turn.timestamp} onOpen={(file) => setLightbox(file)} />
+                      <FramePeek dir={dir} t={t.id} frames={frames} ts={turn.timestamp} />
                     </button>
                   ) : (
                     <span className="wb-ts wb-ts-plain">[{turn.timestamp ?? '—'}]</span>
@@ -534,23 +534,28 @@ export function TranscriptView({ dir, wb, nav, host }: { dir: string; wb: Workbe
           />
         ) : selected ? (
           <ExtractInspector
+            key={selected.id}
             dir={dir}
             extract={selected}
-            codes={payload.codes}
-            allCodes={allCodes}
+            transcript={payload}
+            view="transcript"
             wb={wb}
-            frames={frames}
-            transcriptId={t.id}
-            dropped={selected.dropped}
-            pending={wb.patch.extracts[selected.id]?.ops ?? []}
             onJumpToCode={(cid) => nav.go({ view: 'codebook', c: cid })}
-            onRetrim={() => {
-              setRetrimming((on) => !on);
-              setSel(null);
-            }}
-            retrimming={retrimming}
-            onOpenFrame={(file) => setLightbox(file)}
-          />
+            onOpenFrame={setLightbox}
+          >
+            <button
+              className={`wb-btn ${retrimming ? 'wb-btn-primary' : 'wb-btn-ghost'}`}
+              onClick={() => {
+                setRetrimming((on) => !on);
+                setSel(null);
+              }}
+            >
+              {retrimming ? 'selecting the new boundary…' : 'adjust the boundary'}
+            </button>
+            <p className="wb-muted">
+              Select the words to keep in this extract’s turn, then apply the selection in the bar below.
+            </p>
+          </ExtractInspector>
         ) : (
           <div className="wb-inspector wb-empty">
             <p>
