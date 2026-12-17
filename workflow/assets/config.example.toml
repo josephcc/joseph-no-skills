@@ -1,0 +1,22 @@
+# tools/workflow/config.toml: this repo's settings for every round of the workflow skill.
+# A round's tools/workflow/<round>/graph.toml can override any of them under [defaults].
+# Every setting and its default: references/graph-file.md in the skill.
+
+# What every session is told about the project.
+project = "the notes app"           # how prompts name it
+rules = "CLAUDE.md"                 # read first by every session
+design = "docs/design.md"           # the design doc; steps name its decisions in `design`
+protected = ["packages/contracts"]  # only foundation, meeting and milestone steps may change these
+
+# What "done" means. A step adds its own tests, selected by its id: pnpm test --grep "S1:"
+checks = ["pnpm check"]
+setup = ["pnpm install --prefer-offline"]
+setup_when = "package.json"         # run the setup once this file exists
+
+# A step's open choices: Fable reads this to decide them before asking you.
+# preferences = "docs/preferences.md"
+
+# Each lane runs on its own ports and its own data, so two lanes' tests never meet.
+[lane_env]
+PORT_BASE = "{port}"
+APP_DATA_DIR = "{lane_dir}/data"

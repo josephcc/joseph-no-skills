@@ -16,6 +16,7 @@ SKILLS=(
   thematic-analysis
   revise-paper
   puppeteer-script
+  workflow
 )
 
 mkdir -p "${DEST_DIR}"
@@ -54,6 +55,8 @@ echo
 echo "Per-skill requirements:"
 echo "  interactive-plan : bun (https://bun.sh); first launch installs deps + builds the viewer."
 echo "  codex-audit      : OpenAI Codex CLI (brew install codex; codex login) + a git repo."
+echo "  workflow         : python3 3.11+ (stdlib only), git, the claude CLI on your subscription and the"
+echo "                     Codex CLI (codex login); interactive-plan for its plans."
 echo "  write-like-joseph: build the gitignored private/ directory locally from your own papers (the example"
 echo "                     corpus, the voice profile, the pattern registry, the checker's baseline); none of it"
 echo "                     is distributed. python3 3.10+ (stdlib only) runs scripts/voice_check.py and"

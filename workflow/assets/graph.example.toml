@@ -1,0 +1,69 @@
+# tools/workflow/sync/graph.toml: the "sync" round's steps. Its plan is plan.md beside it.
+# Check it with:  python3 <skill>/scripts/workflow.py --round sync graph
+# Settings here override tools/workflow/config.toml; every field is in references/graph-file.md.
+
+[defaults]
+plan = "tools/workflow/sync/plan.md"
+target = "M1"                       # the steps M1 needs start first
+# sessions = 3                      # Claude sessions at once (default 5); `run --sessions` overrides
+# codex_budget = 2                  # Codex calls per audit; a hard step can set its own
+
+# ------------------------------------------------------------------ the contracts, first
+
+[[step]]
+id = "C0"
+title = "Contracts for sync"
+lane = "push"
+kind = "foundation"                 # defines the shared calls, each with a fake; may change `protected`
+design = ["D1", "D2"]
+checks = ["pnpm check", "pnpm test --grep \"C0:\""]
+notes = """
+Every other lane builds against the calls defined here, so define each call's shape fully, with its
+fake, even where the server only answers `unavailable` until a later step.
+"""
+
+# ------------------------------------------------------------------ push (continues C0's lane)
+
+[[step]]
+id = "S1"
+title = "Push local changes to the server"
+lane = "push"
+needs = ["C0"]
+design = ["D3"]
+checks = ["pnpm check", "pnpm test --grep \"S1:\""]
+
+# ------------------------------------------------------------------ pull
+
+[[step]]
+id = "S2"
+title = "Pull and merge remote changes"
+lane = "pull"
+needs = ["C0"]
+design = ["D3", "D4"]
+checks = ["pnpm check", "pnpm test --grep \"S2:\""]
+codex_budget = 3                    # merging edits is the hard part: one more Codex call
+
+# ------------------------------------------------------------------ the user's part, early
+
+[[step]]
+id = "K1"
+title = "Sign in to the test account"
+lane = "auth"
+needs = ["C0"]
+kind = "spike"
+gate = "after"                      # builds and passes its checks, then waits for you
+checks = ["pnpm check"]
+notes = """
+The user signs in with their own test account, using the harness this step builds, and reports
+whether the token refreshed after an hour. Write the steps for them in docs/steps/K1-instructions.md.
+"""
+
+# ------------------------------------------------------------------ where the lanes meet
+
+[[step]]
+id = "M1"
+title = "Sync end to end"
+lane = "push"
+needs = ["S1", "S2", "K1"]
+kind = "milestone"                  # merged onto the feature branch at once; may change `protected`
+checks = ["pnpm check", "pnpm e2e --grep \"M1:\""]

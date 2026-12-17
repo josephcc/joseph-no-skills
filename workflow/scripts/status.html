@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build status</title>
+<link rel="icon" href="data:,">
+<style>
+/* Tokens: the Asta palette, as interactive-plan and thematic-analysis use it (D19), mapped onto the
+   page's roles. Step states are status colours, never alone: every state also has its own icon and label. */
+.viz-root {
+  color-scheme: light;
+  --asta-dark-teal: #0a3235; --asta-extra-dark-teal: #032629; --asta-teal: #105257; --asta-teal-20: #cbd2cc;
+  --asta-teal-40: #9cb2af; --asta-teal-60: #6e9291; --asta-cream: #faf2e9; --asta-green: #0fcb8c;
+  --asta-green-60: #6ddbb1; --asta-green-20: #cbead6; --asta-gray: #343434; --asta-gray-20: #d6d6d6;
+  --asta-gray-40: #aeaeae; --asta-gray-60: #858585; --asta-error: #fd4645; --asta-amber: #d98b00;
+  --page: #f7f3ec; --surface: #ffffff; --ink: #14211f; --ink-2: #5b6866;
+  --grid: #ece6dc; --axis: var(--asta-teal-20); --ring: var(--asta-teal-20); --hover: rgba(10,50,53,0.05);
+  --active: var(--asta-teal); --good: var(--asta-green); --warning: var(--asta-amber); --critical: var(--asta-error);
+  --waiting: var(--asta-gray-40); --blocked: var(--asta-gray-60); --good-ink: #08794f;
+  --shadow: 0 1px 3px rgba(10,50,53,0.08), 0 4px 16px rgba(10,50,53,0.06);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 14px/1.45 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+.viz-root { background: var(--page); color: var(--ink); min-height: 100vh; padding: 0 24px 40px; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; }
+h2 { font-size: 15px; margin: 0 0 10px; font-weight: 650; }
+.sub { color: var(--ink-2); }
+header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: 0 -24px 16px; padding: 14px 24px;
+         background: var(--asta-dark-teal); color: var(--asta-cream); box-shadow: var(--shadow); }
+header .sub { color: var(--asta-teal-40); }
+header .stale { color: #ffb2ae; font-weight: 600; }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.tile .label { color: var(--ink-2); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.tile .hero { font-size: 26px; font-weight: 650; margin: 2px 0 4px; }
+.tile .hero .icon { font-size: 20px; margin-right: 6px; }
+.tile .cap { color: var(--ink-2); font-size: 13px; }
+.bar { height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; margin: 8px 0 6px; }
+.bar > div { height: 100%; border-radius: 3px; background: var(--active); }
+.needs { border-left: 4px solid var(--warning); margin-bottom: 12px; }
+.needs ul { list-style: none; margin: 0; padding: 0; }
+.needs li { padding: 8px 0; border-top: 1px solid var(--grid); }
+.needs li:first-child { border-top: 0; padding-top: 0; }
+.cmd { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--hover);
+       border: 1px solid var(--ring); border-radius: 5px; padding: 2px 6px; overflow-wrap: anywhere; }
+button { font: inherit; font-size: 12.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis);
+         border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+button:hover { background: var(--hover); }
+button:focus-visible, .node:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.graph-card { margin-bottom: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ink-2); font-size: 12.5px; margin-bottom: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 4px; height: 14px; border-radius: 2px; display: inline-block; }
+.line-key { width: 22px; height: 0; border-top: 1.5px solid var(--ink-2); display: inline-block; }
+.line-key.dash { border-top-style: dashed; }
+.line-key.thick { border-top-width: 2px; border-top-color: var(--ink-2); }
+.scroll { overflow-x: auto; }
+svg text { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.node { cursor: default; outline: none; }
+.node rect.box { fill: var(--surface); stroke: var(--ring); stroke-width: 1; }
+.node:hover rect.box, .node:focus rect.box { stroke: var(--ink-2); }
+.node.attn rect.box { stroke-width: 1.5; }
+.edge { fill: none; stroke: var(--axis); stroke-width: 1; }
+.edge.cross { stroke-dasharray: 4 3; }
+.edge.crit { stroke: var(--ink-2); stroke-width: 2; }
+.edge.lit { stroke: var(--active); stroke-width: 2; }
+.lane-label { fill: var(--ink); font-size: 12.5px; font-weight: 600; }
+.lane-sub { fill: var(--ink-2); font-size: 11px; }
+.lane-rule { stroke: var(--grid); stroke-width: 1; }
+.pulse { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+.tip { position: fixed; z-index: 10; pointer-events: none; max-width: 340px; background: var(--surface); color: var(--ink);
+       border: 1px solid var(--ring); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 10px 12px;
+       font-size: 12.5px; display: none; }
+.tip .t-head { font-weight: 650; font-size: 13.5px; }
+.tip .t-row { display: flex; gap: 8px; margin-top: 3px; }
+.tip .t-row b { font-weight: 600; min-width: 64px; color: var(--ink-2); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: left; color: var(--ink-2); font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--axis); padding: 6px 8px; }
+td { border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.state { white-space: nowrap; }
+.state .icon { display: inline-block; width: 1.1em; text-align: center; margin-right: 4px; font-weight: 700; }
+.events { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; font-size: 13px; }
+.events li { padding: 4px 0; border-top: 1px solid var(--grid); display: grid; grid-template-columns: 64px 92px 1fr; gap: 8px; }
+.events .at { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.events .key { font-weight: 600; overflow-wrap: anywhere; }
+.events .detail { color: var(--ink-2); display: block; overflow-wrap: anywhere; }
+.empty { color: var(--ink-2); }
+details summary { cursor: pointer; font-weight: 650; font-size: 15px; }
+.held { opacity: .55; transition: opacity .2s; }
+.win-card { margin-bottom: 12px; }
+.win-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.win-body { display: grid; grid-template-columns: minmax(300px, 3fr) minmax(260px, 2fr); gap: 8px 24px; align-items: start; }
+@media (max-width: 760px) { .win-body { grid-template-columns: 1fr; } }
+.win-chart { min-width: 0; }
+.verdict { font-weight: 650; font-size: 15px; margin-top: 2px; }
+.verdict .icon { display: inline-block; width: 1.2em; font-weight: 700; }
+.win-text p { margin: 6px 0 0; }
+.win-text .note { color: var(--ink-2); font-size: 12.5px; }
+#win-chart .gridline { stroke: var(--grid); stroke-width: 1; }
+#win-chart .tick { fill: var(--ink-2); font-size: 11px; }
+#win-chart .pace { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+#win-chart .used { stroke: var(--active); stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+#win-chart .ahead { stroke: var(--active); stroke-width: 2; stroke-dasharray: 1 4; stroke-linecap: round; fill: none; }
+#win-chart .end { fill: var(--active); stroke: var(--surface); stroke-width: 2; }
+#win-chart .out { fill: var(--critical); stroke: var(--surface); stroke-width: 2; }
+#win-chart .label { fill: var(--ink); font-size: 11.5px; }
+#win-chart .label.soft { fill: var(--ink-2); }
+#win-chart .now { stroke: var(--axis); stroke-width: 1; }
+#win-chart .cross { stroke: var(--ink-2); stroke-width: 1; }
+#win-past { margin-top: 10px; }
+.report-card { margin-top: 12px; }
+.r-step { border-top: 1px solid var(--grid); padding: 10px 0; }
+.r-step:first-child { border-top: 0; padding-top: 0; }
+.r-step .r-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.r-step .r-head b { font-size: 14px; }
+.r-step .r-meta { color: var(--ink-2); font-size: 12.5px; }
+.r-step p { margin: 4px 0; }
+.r-step details { margin-top: 4px; }
+.r-step details summary { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.r-step pre, .r-calls pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--page); border: 1px solid var(--ring); border-radius: 8px; padding: 8px 10px; max-height: 360px; overflow-y: auto; }
+.r-calls ul, .r-checks { list-style: none; margin: 0; padding: 0; }
+.r-calls li, .r-checks li { padding: 6px 0; border-top: 1px solid var(--grid); }
+.r-calls li:first-child, .r-checks li:first-child { border-top: 0; }
+.r-checks .icon { display: inline-block; width: 1.2em; font-weight: 700; }
+.r-sub { font-size: 13px; font-weight: 650; margin: 12px 0 4px; }
+#win-past summary { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+  <header>
+    <h1>Build status</h1>
+    <span class="sub" id="runline">Loading…</span>
+    <span class="stale" id="stale" hidden>Can't reach the workflow; this is what it last reported.</span>
+  </header>
+  <div id="content">
+    <div class="tiles">
+      <div class="card tile"><div class="label">Time</div><div class="hero" id="t-hero">–</div>
+        <div class="bar" id="t-bar" hidden><div></div></div><div class="cap" id="t-cap"></div></div>
+      <div class="card tile"><div class="label">Steps</div><div class="hero" id="s-hero">–</div><div class="cap" id="s-cap"></div></div>
+      <div class="card tile"><div class="label">Claude</div><div class="hero" id="c-hero">–</div><div class="cap" id="c-cap"></div></div>
+      <div class="card tile"><div class="label">Codex</div><div class="hero" id="x-hero">–</div><div class="cap" id="x-cap"></div></div>
+    </div>
+    <div class="card needs" id="needs" hidden><h2>Needs you</h2><ul id="needs-list"></ul></div>
+    <div class="card win-card" id="win-card" hidden>
+      <div class="win-head"><h2 id="win-title">Claude's five-hour window</h2><span class="sub" id="win-sub"></span></div>
+      <div class="win-body">
+        <div class="win-chart"><svg id="win-chart" role="img"></svg></div>
+        <div class="win-text">
+          <div class="verdict" id="win-verdict"></div>
+          <p id="win-text"></p>
+          <p class="note">Steeper than the dashed line, the window runs out before it resets; flatter, some
+            is left unused. While a run goes, the dotted line is where its pace leads. The use is your whole account's: anything else you run on Claude meanwhile counts too.</p>
+        </div>
+      </div>
+      <details id="win-past" hidden><summary>Earlier windows</summary><div class="scroll">
+        <table><thead><tr><th>Window</th><th class="num">Sessions</th><th class="num">Busy</th><th class="num">Used</th>
+          <th class="num">Lasts</th><th>Verdict</th></tr></thead><tbody></tbody></table></div></details>
+    </div>
+    <div class="card graph-card">
+      <h2>The graph</h2>
+      <div class="legend" id="legend"></div>
+      <div class="scroll"><svg id="graph" role="img" aria-label="The build's steps by lane, coloured by state"></svg></div>
+    </div>
+    <div class="cols">
+      <div class="card"><h2>Working now</h2><div id="busy"></div></div>
+      <div class="card"><h2>Audits</h2><div id="jobs"></div></div>
+      <div class="card"><h2>What happened</h2><ul class="events" id="events"></ul></div>
+    </div>
+    <div>
+      <div class="card"><details open><summary>Every step, as a table</summary><div class="scroll" style="margin-top:10px">
+        <table id="table"><thead><tr><th>Step</th><th>Lane</th><th>State</th><th>Audit</th>
+          <th class="num">Working</th><th class="num">Cost</th><th>Notes</th></tr></thead><tbody></tbody></table></div></details></div>
+    </div>
+    <div id="report" hidden>
+      <div class="card report-card"><h2>Each step</h2><div id="r-steps"></div></div>
+      <div class="cols report-card">
+        <div class="card r-calls"><h2>Fable's calls and your answers</h2><div id="r-calls"></div></div>
+        <div class="card"><h2>Token audit</h2><div id="r-tokens"></div></div>
+      </div>
+      <div class="card"><h2>Rounds side by side</h2><div class="scroll"><table id="r-rounds"><thead></thead><tbody></tbody></table></div>
+        <p class="sub" id="r-rounds-note"></p></div>
+    </div>
+  </div>
+  <div class="tip" id="tip" role="tooltip"></div>
+</div>
+<script>
+'use strict';
+// Everything shown here comes from .workflow/<round>/state.json through /api/state, or, in a round's static
+// report, from the data written into the page (window.WORKFLOW_REPORT). Step titles, summaries, notes, reasons
+// and events are data: they go in with textContent, never as HTML.
+const REPORT = window.WORKFLOW_REPORT || null;
+const STATES = {
+  waiting:   {label: 'waiting',   icon: '○', color: 'var(--waiting)'},
+  working:   {label: 'working',   icon: '●', color: 'var(--active)', busy: true},
+  checking:  {label: 'checking',  icon: '●', color: 'var(--active)', busy: true},
+  finishing: {label: 'finishing', icon: '●', color: 'var(--active)', busy: true},
+  committed: {label: 'committing', icon: '●', color: 'var(--active)', busy: true},
+  needs_you: {label: 'needs you', icon: '!', color: 'var(--warning)', attn: true},
+  done:      {label: 'done',      icon: '✓', color: 'var(--good)'},
+  merged:    {label: 'merged',    icon: '✓', color: 'var(--good)'},
+  failed:    {label: 'stopped',   icon: '✕', color: 'var(--critical)', attn: true},
+  blocked:   {label: 'blocked',   icon: '⊘', color: 'var(--blocked)'},
+};
+const AUDIT = {queued: ['◷', 'audit queued'], running: ['…', 'being audited'],
+               merging: ['✓', 'audited; its fixes wait for it to reach the feature branch'], done: ['✓', 'audited'],
+               failed: ['✕', 'audit stopped'], left: ['–', 'left unaudited']};
+const auditOf = (state) => AUDIT[state] || ['?', state];
+// What a five-hour window says about the number of sessions. Each verdict has an icon and words.
+const VERDICT = {
+  early:    {icon: '◷', label: 'Too early to tell', color: 'var(--ink-2)'},
+  right:    {icon: '✓', label: 'About right', color: 'var(--good)'},
+  too_many: {icon: '!', label: 'Too many: the window runs out early', color: 'var(--warning)'},
+  too_few:  {icon: '↑', label: 'Room for more sessions', color: 'var(--active)'},
+  graph:    {icon: '○', label: 'The graph held the run back', color: 'var(--ink-2)'},
+  spending: {icon: '$', label: 'Spending on purpose: the window runs out early by design', color: 'var(--ink-2)'},
+};
+const verdictOf = (v) => VERDICT[v] || VERDICT.early;
+const WC = {h: 172, l: 40, r: 78, t: 26, b: 24};   // the window chart's margins
+// The graph's geometry. Columns spread to fill the width, with at least minGap between them for the
+// edges; below that the graph scrolls sideways.
+const L = {label: 100, w: 128, h: 58, row: 72, top: 10, minGap: 30, maxGap: 90};
+let data = null, offset = 0, hovered = null;
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, text) => {
+  const e = tag.startsWith('svg:') ? document.createElementNS('http://www.w3.org/2000/svg', tag.slice(4))
+                                   : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const clock = (t) => t ? new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : '';
+const span = (secs) => {
+  secs = Math.max(0, Math.round(secs));
+  const h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60);
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m` : `${secs}s`;
+};
+const money = (v) => '$' + (v || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const tokens = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n || 0);
+const now = () => REPORT ? REPORT.snapshot.now : Date.now() / 1000 + offset;
+const pct = (v) => v == null ? '–' : Math.round(v * 100) + '%';
+const dayClock = (t) => new Date(t * 1000).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'});
+const stateOf = (s) => STATES[s] || {label: s, icon: '?', color: 'var(--waiting)'};
+
+function stateCell(state) {
+  const st = stateOf(state), c = el('span', {class: 'state'});
+  const i = el('span', {class: 'icon' + (st.busy ? ' pulse' : '')}, st.icon);
+  i.style.color = st.color;
+  c.append(i, document.createTextNode(st.label));
+  return c;
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/state', {cache: 'no-store'});
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    offset = data.now - Date.now() / 1000;
+    $('stale').hidden = true;
+    $('content').classList.remove('held');
+    render();
+  } catch (e) {
+    $('stale').hidden = false;
+    $('content').classList.add('held');   // keep the last render, dimmed: no flash
+  }
+}
+
+function render() {
+  renderHeader(); renderTiles(); renderNeeds(); renderWindow(); renderGraph(); renderBusy(); renderJobs(); renderEvents(); renderTable();
+}
+
+function renderHeader() {
+  const r = data.run, t = data.time;
+  let line;
+  if (REPORT) {
+    line = `Round ${REPORT.round}: report made ${dayClock(REPORT.snapshot.now)}` +
+      (r.ended ? `; the last run ended ${dayClock(r.ended)}` + (r.why ? ` (${r.why})` : '') : '') + '.';
+  } else if (r.alive) {
+    line = `Running since ${clock(t.started)}` + (t.deadline ? `, until ${clock(t.deadline)}` : ', with no time budget');
+  } else {
+    line = r.ended ? `Not running. The last run ended at ${clock(r.ended)}` + (r.why ? ` (${r.why}).` : '.') : 'Not running.';
+  }
+  $('runline').textContent = line;
+}
+
+function renderTiles() {
+  const t = data.time, r = data.run, n = now();
+  // time
+  const bar = $('t-bar');
+  if (r.alive && t.deadline) {
+    const left = t.deadline - n;
+    $('t-hero').textContent = left > 0 ? `${span(left)} left` : "Time's up";
+    bar.hidden = false;
+    bar.firstElementChild.style.width = Math.min(100, Math.max(0, (n - t.started) / (t.deadline - t.started) * 100)) + '%';
+    $('t-cap').textContent = left > 0 ? `${span(n - t.started)} of ${span(t.deadline - t.started)}, until ${clock(t.deadline)}`
+      : `Work under way has until ${clock(t.deadline + (t.grace || 0))} to finish; then the next run resumes it.`;
+  } else if (REPORT && REPORT.report.this && REPORT.report.this.runs) {  // the round's runs, all of them
+    const me = REPORT.report.this;
+    bar.hidden = true;
+    $('t-hero').textContent = span(me.run_secs);
+    $('t-cap').textContent = `${me.runs} run${me.runs === 1 ? '' : 's'}, ${dayClock(me.first)} to ${dayClock(me.last)}`;
+  } else {
+    bar.hidden = true;
+    if (r.alive) {
+      $('t-hero').textContent = span(n - t.started);
+      $('t-cap').textContent = 'running, with no time budget';
+    } else if (t.started && r.ended) {  // a finished run: how long it took, not a clock still going (F-5)
+      $('t-hero').textContent = span(r.ended - t.started);
+      $('t-cap').textContent = `the last run, ${dayClock(t.started)} to ${clock(r.ended)}` +
+        ((r.runs || 1) > 1 ? `; ${r.runs} runs in all` : '');
+    } else {
+      $('t-hero').textContent = '–';
+      $('t-cap').textContent = 'Start one with `run --for 6h`.';
+    }
+  }
+  // steps
+  const steps = data.steps, count = (f) => steps.filter(f).length;
+  const merged = count(s => s.state === 'merged' || s.state === 'done');
+  $('s-hero').textContent = `${merged} of ${steps.length} done`;
+  const parts = [];
+  const busy = count(s => stateOf(s.state).busy), you = count(s => s.state === 'needs_you'),
+        stopped = count(s => s.state === 'failed'), blocked = count(s => s.state === 'blocked');
+  if (busy) parts.push(`${busy} in progress`);
+  if (you) parts.push(`${you} need${you === 1 ? 's' : ''} you`);
+  if (stopped) parts.push(`${stopped} stopped`);
+  if (blocked) parts.push(`${blocked} blocked`);
+  $('s-cap').textContent = parts.join(' · ') || (merged === steps.length ? 'All done.' : 'Nothing under way.');
+  // claude
+  const c = data.claude, usage = Object.values(c.usage || {});
+  const cost = usage.reduce((a, m) => a + (m.cost || 0), 0);
+  const toks = usage.reduce((a, m) => a + (m.input || 0) + (m.output || 0) + (m.cache_read || 0) + (m.cache_write || 0), 0);
+  const fable = (c.usage || {})[c.escalate_model];
+  const ch = $('c-hero');
+  ch.textContent = '';
+  if (c.paused_until > n) {
+    const i = el('span', {class: 'icon'}, '!'); i.style.color = 'var(--warning)';
+    ch.append(i, document.createTextNode(`Paused until ${clock(c.paused_until)}`));
+  } else {
+    ch.textContent = r.alive ? `${Object.keys(c.busy || {}).length} of ${c.sessions} busy` : (cost ? money(cost) : '–');
+  }
+  const g = data.goal, pace = g && g.pace;
+  $('c-cap').textContent = (c.paused_until > n ? 'At its usage limit; Codex goes on. ' : '') +
+    `${money(cost)} at API prices · ${tokens(toks)} tokens` + (fable ? ` · Fable ${money(fable.cost)}` : '') +
+    (g ? ` · goal ${money(g.spent)} of ${money(g.usd)} by ${clock(g.by)}` + (pace ? `, ${pace.state}` : '') : '');
+  // codex
+  const x = data.codex, jobs = data.jobs;
+  const queued = jobs.filter(j => j.state === 'queued').length, done = jobs.filter(j => j.state === 'done' || j.state === 'merging').length;
+  const xh = $('x-hero');
+  xh.textContent = '';
+  const left = jobs.filter(j => j.state === 'left').length, choice = (x.choice || {}).answer;
+  if (x.credits && choice !== 'claude') {
+    const i = el('span', {class: 'icon'}, '!'); i.style.color = 'var(--warning)';
+    xh.append(i, document.createTextNode('Out of credits'));
+  } else if (x.credits) {
+    xh.textContent = 'Claude audits';
+  } else if (!x.up) {
+    const i = el('span', {class: 'icon'}, '!'); i.style.color = 'var(--warning)';
+    xh.append(i, document.createTextNode(`Out until ${clock(x.retry_at)}`));
+  } else {
+    xh.textContent = Object.keys(x.busy || {}).length ? `Auditing ${Object.keys(x.busy).length}` :
+      !r.alive ? `${done} audited` : (queued ? 'Up' : 'Idle');
+  }
+  const u = x.usage || {};
+  $('x-cap').textContent = `${queued} queued · ${done} audited` + (left ? ` · ${left} left unaudited` : '') +
+    ` · ${u.calls || 0} call(s)` + (u.tokens ? ` · ${tokens(u.tokens)} tokens` : '') +
+    (u.cost ? ` · ${money(u.cost)} at API prices` : '') +
+    (x.credits && choice !== 'claude' ? ` · one tries again at ${clock(x.credits.probe_at)}; the build goes on` :
+     !x.up && !x.credits ? ' · the build goes on without it' : '');
+}
+
+function renderNeeds() {
+  const box = $('needs'), list = $('needs-list');
+  list.textContent = '';
+  box.hidden = !data.needs_you.length;
+  for (const n of data.needs_you) {
+    const li = el('li');
+    li.append(el('div', {}, n.what));
+    const row = el('div', {class: 'cmd'});
+    const code = el('code', {}, n.command), b = el('button', {type: 'button'}, 'Copy');
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(n.command); b.textContent = 'Copied'; }
+      catch { b.textContent = 'Select it instead'; }
+      setTimeout(() => (b.textContent = 'Copy'), 1500);
+    });
+    row.append(code, b);
+    li.append(row);
+    list.append(li);
+  }
+}
+
+function renderLegend() {
+  const lg = $('legend');
+  if (lg.childElementCount) return;
+  for (const k of ['waiting', 'working', 'needs_you', 'done', 'failed', 'blocked']) {
+    const st = STATES[k], s = el('span'), sw = el('span', {class: 'swatch'});
+    sw.style.background = st.color;
+    const ic = el('b', {}, st.icon); ic.style.color = st.color;
+    s.append(sw, ic, document.createTextNode(k === 'done' ? 'done or merged' : k === 'working' ? 'in progress' : st.label));
+    lg.append(s);
+  }
+  const lines = [['', 'needs a step in its lane'], ['dash', 'needs a step in another lane'], ['thick', 'the longest chain']];
+  for (const [cls, text] of lines) {
+    const s = el('span'); s.append(el('span', {class: 'line-key ' + cls}), document.createTextNode(text)); lg.append(s);
+  }
+  const a = el('span'); a.textContent = 'top right: ◷ audit queued · … being audited · ✓ audited · ✕ audit stopped · – left unaudited';
+  lg.append(a);
+}
+
+let measure;
+function fit(text, px, weight, max) {
+  measure = measure || document.createElement('canvas').getContext('2d');
+  measure.font = `${weight} ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  if (measure.measureText(text).width <= max) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; measure.measureText(text.slice(0, mid) + '…').width <= max ? lo = mid : hi = mid - 1; }
+  return text.slice(0, lo).trimEnd() + '…';
+}
+
+let built = null;   // the graph is drawn once; each poll updates it in place, so focus and hover survive
+
+function renderGraph() {
+  renderLegend();
+  const sig = data.steps.map(s => s.id + s.lane + s.level).join() + data.levels + '@' + columnWidth();
+  if (!built || built.sig !== sig) buildGraph(sig);
+  data.lanes.forEach((l, i) => { built.laneSub[i].textContent = l.removed ? 'finished' : ''; });
+  highlight();
+  for (const s of data.steps) updateNode(s);
+}
+
+function columnWidth() {
+  const avail = $('graph').parentElement.clientWidth, n = Math.max(1, data.levels - 1);
+  return Math.round(Math.min(L.w + L.maxGap, Math.max(L.w + L.minGap, (avail - L.label - L.w - 4) / n)));
+}
+
+function buildGraph(sig) {
+  const svg = $('graph'), col = columnWidth();
+  const lanes = data.lanes, laneRow = Object.fromEntries(lanes.map((l, i) => [l.name, i]));
+  const W = L.label + (data.levels - 1) * col + L.w + 4, H = L.top * 2 + lanes.length * L.row;
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.textContent = '';
+  built = {sig, nodes: {}, edges: [], laneSub: []};
+  const defs = el('svg:defs');
+  for (const [id, color] of [['arrow', 'var(--axis)'], ['arrow-crit', 'var(--ink-2)'], ['arrow-lit', 'var(--active)']]) {
+    const m = el('svg:marker', {id, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto',
+                                markerUnits: 'userSpaceOnUse'});
+    const p = el('svg:path', {d: 'M0,0 L8,4 L0,8 z'}); p.style.fill = color; m.append(p); defs.append(m);
+  }
+  svg.append(defs);
+  lanes.forEach((l, i) => {
+    const y = L.top + i * L.row;
+    if (i) svg.append(el('svg:line', {class: 'lane-rule', x1: 0, x2: W, y1: y, y2: y}));
+    svg.append(el('svg:text', {class: 'lane-label', x: 4, y: y + L.row / 2 - 2}, l.name));
+    const sub = el('svg:text', {class: 'lane-sub', x: 4, y: y + L.row / 2 + 13});
+    built.laneSub.push(sub);
+    svg.append(sub);
+  });
+  const pos = {}, byId = {};
+  for (const s of data.steps) {
+    byId[s.id] = s;
+    pos[s.id] = {x: L.label + s.level * col, y: L.top + laneRow[s.lane] * L.row + (L.row - L.h) / 2};
+  }
+  const crit = new Set(data.critical.slice(1).map((k, i) => data.critical[i] + '>' + k));
+  const edges = el('svg:g');
+  for (const s of data.steps) {
+    for (const n of s.needs) {
+      const a = pos[n], b = pos[s.id];
+      const x1 = a.x + L.w, y1 = a.y + L.h / 2, x2 = b.x - 2, y2 = b.y + L.h / 2;
+      const cross = byId[n].lane !== s.lane;
+      const k = Math.max(16, Math.min(60, (x2 - x1) / 2));
+      const d = cross ? `M${x1},${y1} C${x1 + k},${y1} ${x2 - k},${y2} ${x2},${y2}` : `M${x1},${y1} L${x2},${y2}`;
+      const isCrit = crit.has(n + '>' + s.id);
+      const p = el('svg:path', {class: 'edge' + (cross ? ' cross' : '') + (isCrit ? ' crit' : ''), d});
+      p.dataset.from = n; p.dataset.to = s.id; p.dataset.crit = isCrit ? '1' : '';
+      built.edges.push(p);
+    }
+  }
+  // the longest chain over the other edges
+  edges.append(...built.edges.filter(p => !p.dataset.crit), ...built.edges.filter(p => p.dataset.crit));
+  svg.append(edges);
+  for (const s of data.steps) svg.append(buildNode(s, pos[s.id]));
+}
+
+function buildNode(s, p) {
+  const g = el('svg:g', {class: 'node', transform: `translate(${p.x},${p.y})`, tabindex: 0});
+  const box = el('svg:rect', {class: 'box', width: L.w, height: L.h, rx: 6});
+  const stripe = el('svg:rect', {x: 0, y: 0, width: 5, height: L.h, rx: 2});
+  const id = el('svg:text', {x: 13, y: 17, 'font-size': 12.5, 'font-weight': 700}, s.id + (s.gate ? ' (you)' : ''));
+  id.style.fill = 'var(--ink)';
+  const audit = el('svg:text', {x: L.w - 9, y: 17, 'font-size': 12, 'text-anchor': 'end'});
+  const title = el('svg:text', {x: 13, y: 33, 'font-size': 11.5}, fit(s.title, 11.5, 400, L.w - 22));
+  title.style.fill = 'var(--ink-2)';
+  const line = el('svg:text', {x: 13, y: 49, 'font-size': 11.5});
+  const icon = el('svg:tspan', {'font-weight': 700}), label = el('svg:tspan');
+  label.style.fill = 'var(--ink)';
+  line.append(icon, label);
+  g.append(box, stripe, id, audit, title, line);
+  built.nodes[s.id] = {g, box, stripe, audit, icon, label};
+  const current = () => data.steps.find(x => x.id === s.id) || s;
+  const show = (ev) => { hovered = s.id; tip(current(), ev, g); highlight(); };
+  const hide = () => { hovered = null; $('tip').style.display = 'none'; highlight(); };
+  g.addEventListener('pointerenter', show);
+  g.addEventListener('pointermove', (ev) => tip(current(), ev, g));
+  g.addEventListener('pointerleave', hide);
+  g.addEventListener('focus', show);
+  g.addEventListener('blur', hide);
+  return g;
+}
+
+function updateNode(s) {
+  const n = built.nodes[s.id], st = stateOf(s.state);
+  n.g.setAttribute('class', 'node' + (st.attn ? ' attn' : ''));
+  n.g.setAttribute('aria-label', `${s.id}, ${s.title}: ${st.label}` + (s.audit ? `, ${auditOf(s.audit)[1]}` : ''));
+  n.box.style.stroke = st.attn ? st.color : '';
+  n.stripe.style.fill = st.color;
+  n.audit.textContent = s.audit ? auditOf(s.audit)[0] : '';
+  n.audit.style.fill = s.audit === 'failed' ? 'var(--critical)' : 'var(--ink-2)';
+  n.icon.textContent = st.icon + ' ';
+  n.icon.style.fill = st.color;
+  n.icon.setAttribute('class', st.busy ? 'pulse' : '');
+  const extra = [s.escalations.length ? 'Fable' : null, s.open_p0 ? `${s.open_p0} P0` : null].filter(Boolean);
+  n.label.textContent = st.label + (extra.length ? ' · ' + extra.join(' · ') : '');
+  if (hovered === s.id && $('tip').style.display === 'block') tip(s, null, n.g, true);
+}
+
+function highlight() {   // light the edges into and out of the step under the pointer or focus
+  for (const p of built ? built.edges : []) {
+    const lit = !!hovered && (p.dataset.from === hovered || p.dataset.to === hovered);
+    p.classList.toggle('lit', lit);
+    p.setAttribute('marker-end', `url(#${lit ? 'arrow-lit' : p.dataset.crit ? 'arrow-crit' : 'arrow'})`);
+    if (lit) p.parentNode.append(p);   // the lit edges on top
+  }
+}
+
+const WAITS = {limit: "Claude's limit", session: 'a session', you: 'you', between_runs: 'the next run'};
+function waitsText(t) {
+  return Object.entries(t.waits || {}).filter(([, v]) => v >= 60).map(([k, v]) => `${span(v)} for ${WAITS[k] || k}`).join(', ');
+}
+
+function tip(s, ev, g, keep) {
+  const t = $('tip');
+  t.textContent = '';
+  t.append(el('div', {class: 't-head'}, `${s.id} · ${s.title}`));
+  const row = (k, v) => { if (!v) return; const r = el('div', {class: 't-row'}); r.append(el('b', {}, k), el('span', {}, v)); t.append(r); };
+  const st = stateOf(s.state);
+  row('State', st.label + (s.asked === 'choice' ? ' · an open choice is yours to make' :
+    s.gate === 'before' ? ' · you weigh in before it starts' : s.gate ? ' · it needs you once it is built' : ''));
+  row('Lane', s.lane);
+  row('Needs', s.needs.map(n => `${n} (${stateOf((data.steps.find(x => x.id === n) || {}).state).label})`).join(', '));
+  row('Audit', s.audit ? `${auditOf(s.audit)[1]}` + (s.codex_calls ? `, ${s.codex_calls} Codex call(s)` : '') : 'after it is done');
+  if (s.open_p0) row('P0s', `${s.open_p0} left open` + (s.p0_fix ? `; their fix is ${s.p0_fix}` : ''));
+  if (s.time) row('Time', `${span(s.time.working)} working` + (s.finished_at ? '' : ' so far') +
+                       (waitsText(s.time) ? `; waited ${waitsText(s.time)}` : ''));
+  if (s.cost) row('Cost', money(s.cost) + ' at API prices');
+  if (s.escalations.length) row('Fable', 'resolved ' + s.escalations.join(', '));
+  if (s.overturns.length) row('Overturns', s.overturns.join(', '));
+  row('Why', s.reason || s.audit_reason);
+  for (const d of s.doing) row('Now', d.kind === 'codex' ? `Codex audit ${d.call || ''}` : `${d.role} turn on ${d.model}`);
+  t.style.display = 'block';
+  if (keep) return;
+  let x, y;
+  if (ev && ev.clientX !== undefined && ev.type !== 'focus') { x = ev.clientX + 14; y = ev.clientY + 14; }
+  else { const b = g.getBoundingClientRect(); x = b.right + 8; y = b.top; }
+  const r = t.getBoundingClientRect();
+  if (x + r.width > innerWidth - 8) x = Math.max(8, x - r.width - 28);
+  if (y + r.height > innerHeight - 8) y = Math.max(8, innerHeight - r.height - 8);
+  t.style.left = x + 'px'; t.style.top = y + 'px';
+}
+
+function renderWindow() {
+  const ws = data.claude.windows || [], card = $('win-card');
+  card.hidden = !ws.length;
+  if (!ws.length) return;
+  const w = ws[0], v = verdictOf(w.verdict);
+  $('win-title').textContent = (w.over || !data.run.alive ? "The last five-hour window the run used, to " :
+                                "Claude's five-hour window, to ") + clock(w.resets_at);
+  $('win-sub').textContent = [`${pct(w.used)} used`, w.sessions.length ? `${w.sessions.join(' then ')} sessions` : '',
+                              w.week != null ? `weekly limit ${pct(w.week)} used` : ''].filter(Boolean).join(' · ');
+  const vd = $('win-verdict');
+  vd.textContent = '';
+  const i = el('span', {class: 'icon'}, v.icon); i.style.color = v.color;
+  vd.append(i, document.createTextNode(v.label));
+  $('win-text').textContent = w.text;
+  drawWindow(w);
+  const past = $('win-past'), tbody = past.querySelector('tbody');
+  past.hidden = ws.length < 2;
+  tbody.textContent = '';
+  for (const p of ws.slice(1)) {
+    const tr = el('tr'), st = el('td', {class: 'state'}), pv = verdictOf(p.verdict);
+    const ic = el('span', {class: 'icon'}, pv.icon); ic.style.color = pv.color;
+    st.append(ic, document.createTextNode(pv.label + (p.suggest && p.verdict !== 'right' && p.verdict !== 'graph' ? `; try ${p.suggest}` : '')));
+    tr.append(el('td', {}, `${dayClock(p.start)}–${clock(p.resets_at)}`), el('td', {class: 'num'}, p.sessions.join(', ')),
+              el('td', {class: 'num'}, p.busy ? p.busy.toFixed(1) : ''), el('td', {class: 'num'}, pct(p.used)),
+              el('td', {class: 'num'}, p.lasts ? span(p.lasts) : ''), st);
+    tbody.append(tr);
+  }
+}
+
+function drawWindow(w) {
+  // Use of the window over its five hours, against the even pace that uses it up just as it resets.
+  const svg = $('win-chart'), W = Math.max(300, svg.parentElement.clientWidth), H = WC.h;
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('aria-label', `Use of Claude's five-hour window: ${pct(w.used)} used, resetting at ${clock(w.resets_at)}`);
+  svg.textContent = '';
+  const pts = w.samples || [], top = Math.max(1, ...pts.map(p => p[1]));
+  const x = (t) => WC.l + (t - w.start) / (w.resets_at - w.start) * (W - WC.l - WC.r);
+  const y = (u) => WC.t + (1 - u / top) * (H - WC.t - WC.b);
+  for (const u of [0, 0.5, 1]) {
+    svg.append(el('svg:line', {class: 'gridline', x1: WC.l, x2: W - WC.r, y1: y(u), y2: y(u)}),
+               el('svg:text', {class: 'tick', x: WC.l - 6, y: y(u) + 4, 'text-anchor': 'end'}, pct(u)));
+  }
+  for (let k = 0; k <= 5; k++) {
+    const t = w.start + k * 3600;
+    svg.append(el('svg:text', {class: 'tick', x: x(t), y: H - 6, 'text-anchor': k === 0 ? 'start' : k === 5 ? 'end' : 'middle'},
+                  k === 5 ? `resets ${clock(t)}` : clock(t)));
+  }
+  // a run going marks now and where its pace leads; a finished one marks where it ended, and projects nothing (F-5)
+  const live = data.run.alive, n = live ? now() : data.run.ended;
+  if (n && n > w.start && n < w.resets_at) {
+    svg.append(el('svg:line', {class: 'now', x1: x(n), x2: x(n), y1: WC.t, y2: H - WC.b}),
+               el('svg:text', {class: 'tick', x: x(n) + 4, y: WC.t + 9}, live ? 'now' : 'the run ended'));
+  }
+  svg.append(el('svg:line', {class: 'pace', x1: x(w.start), y1: y(0), x2: x(w.resets_at), y2: y(1)}),
+             el('svg:text', {class: 'label soft', x: x(w.resets_at) + 6, y: y(1) + 4}, 'even pace'));
+  if (pts.length) {
+    const last = pts[pts.length - 1];
+    // where the run's pace leads, dotted: to the moment the window runs out, or to its reset
+    if (live && w.lasts && !w.over && !w.limited_at && last[1] < 1) {
+      const rate = 1 / w.lasts, out = last[0] + (1 - last[1]) / rate, end = Math.min(out, w.resets_at);
+      const u = last[1] + rate * (end - last[0]);
+      svg.append(el('svg:line', {class: 'ahead', x1: x(last[0]), y1: y(last[1]), x2: x(end), y2: y(u)}));
+      if (out < w.resets_at) {
+        svg.append(el('svg:text', {class: 'label', x: x(end), y: y(u) - 8, 'text-anchor': 'middle'}, `runs out ~${clock(out)}`));
+      } else {
+        svg.append(el('svg:text', {class: 'label', x: x(end) + 6, y: y(u) + 4}, `${pct(u)} by the reset`));
+      }
+    }
+    svg.append(el('svg:polyline', {class: 'used', points: pts.map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ')}));
+    svg.append(el('svg:circle', {class: 'end', cx: x(last[0]), cy: y(last[1]), r: 4}),
+               el('svg:text', {class: 'label', x: x(last[0]) - 8, y: y(last[1]) - 10, 'text-anchor': 'end'},
+                  `used ${pct(last[1])}`));
+  }
+  if (w.limited_at) {
+    svg.append(el('svg:circle', {class: 'out', cx: x(w.limited_at), cy: y(Math.min(1, top)), r: 5}),
+               el('svg:text', {class: 'label', x: x(w.limited_at) - 8, y: y(Math.min(1, top)) - 8, 'text-anchor': 'end'},
+                  `ran out ${clock(w.limited_at)}`));
+  }
+  // the hover layer: a crosshair on the nearest reading, and its time and use
+  const cross = el('svg:line', {class: 'cross', y1: WC.t, y2: H - WC.b, visibility: 'hidden'});
+  const dot = el('svg:circle', {class: 'end', r: 4, visibility: 'hidden'});
+  const hit = el('svg:rect', {x: WC.l, y: 0, width: Math.max(0, W - WC.l - WC.r), height: H, fill: 'transparent'});
+  svg.append(cross, dot, hit);
+  const hide = () => { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); $('tip').style.display = 'none'; };
+  hit.addEventListener('mouseleave', hide);
+  hit.addEventListener('mousemove', (ev) => {
+    if (!pts.length) return;
+    const mx = ev.clientX - svg.getBoundingClientRect().left;
+    const p = pts.reduce((a, b) => Math.abs(x(b[0]) - mx) < Math.abs(x(a[0]) - mx) ? b : a);
+    cross.setAttribute('x1', x(p[0])); cross.setAttribute('x2', x(p[0])); cross.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', x(p[0])); dot.setAttribute('cy', y(p[1])); dot.setAttribute('visibility', 'visible');
+    const t = $('tip');
+    t.textContent = '';
+    t.append(el('div', {class: 't-head'}, `${pct(p[1])} of the window used`));
+    const even = (p[0] - w.start) / (w.resets_at - w.start);
+    const r = el('div', {class: 't-row'}); r.append(el('b', {}, clock(p[0])), el('span', {}, `an even pace would be at ${pct(even)}`));
+    t.append(r);
+    t.style.display = 'block';
+    const b = t.getBoundingClientRect();
+    let lx = ev.clientX + 14, ly = ev.clientY + 14;
+    if (lx + b.width > innerWidth - 8) lx = Math.max(8, ev.clientX - b.width - 14);
+    if (ly + b.height > innerHeight - 8) ly = Math.max(8, innerHeight - b.height - 8);
+    t.style.left = lx + 'px'; t.style.top = ly + 'px';
+  });
+}
+
+function renderBusy() {
+  const box = $('busy');
+  box.textContent = '';
+  const rows = [...Object.entries(data.claude.busy || {}).map(([k, v]) => [k, `${v.role} turn on ${v.model} at ${v.effort}`, v.since]),
+                ...Object.entries(data.codex.busy || {}).map(([k, v]) => [k, `Codex audit ${v.call}`, v.since])];
+  if (!rows.length) { box.append(el('p', {class: 'empty'}, data.run.alive ? 'Nothing is running this moment.' : 'The run isn’t going.')); return; }
+  const tb = el('table'), head = el('tr');
+  for (const h of ['Work', 'Doing', 'For']) head.append(el('th', h === 'For' ? {class: 'num'} : {}, h));
+  tb.append(head);
+  for (const [k, what, since] of rows) {
+    const tr = el('tr');
+    tr.append(el('td', {}, k), el('td', {}, what), el('td', {class: 'num'}, span(now() - since)));
+    tb.append(tr);
+  }
+  box.append(tb);
+}
+
+function renderJobs() {
+  const box = $('jobs');
+  box.textContent = '';
+  const jobs = data.jobs.filter(j => j.state !== 'done')
+    .sort((a, b) => ['running', 'failed', 'queued', 'merging'].indexOf(a.state) -
+                    ['running', 'failed', 'queued', 'merging'].indexOf(b.state));
+  const done = data.jobs.filter(j => j.state === 'done' || j.state === 'merging').length;
+  box.append(el('p', {class: 'sub'}, `${done} audited. Audits run behind the build: a step never waits for one.`));
+  const fixes = data.followups.filter(f => f.state !== 'done');
+  if (!jobs.length && !fixes.length) return;
+  const tb = el('table'), head = el('tr');
+  for (const h of ['Audit', 'State', 'Codex calls']) head.append(el('th', h === 'Codex calls' ? {class: 'num'} : {}, h));
+  tb.append(head);
+  for (const j of jobs) {
+    const tr = el('tr'), st = el('td', {class: 'state'});
+    const [ic, label] = auditOf(j.state);
+    const i = el('span', {class: 'icon'}, ic); i.style.color = j.state === 'failed' ? 'var(--critical)' : 'var(--ink-2)';
+    st.append(i, document.createTextNode(label + (j.state === 'queued' && j.retry_at > now() ? `, tried again at ${clock(j.retry_at)}` : '')));
+    tr.append(el('td', {}, j.label), st, el('td', {class: 'num'}, String(j.calls)));
+    tb.append(tr);
+  }
+  for (const f of fixes) {
+    const tr = el('tr');
+    tr.append(el('td', {}, `P0 fixes for ${f.source}`), el('td', {}, f.state === 'queued' ? 'waiting for a spare session' : f.state),
+              el('td', {class: 'num'}, ''));
+    tb.append(tr);
+  }
+  box.append(tb);
+}
+
+function renderEvents() {
+  const ul = $('events');
+  ul.textContent = '';
+  for (const e of data.events) {
+    const li = el('li');
+    li.append(el('span', {class: 'at'}, (e.at || '').slice(11, 19)), el('span', {class: 'key'}, e.step));
+    const body = el('span', {}, e.event);
+    if (e.detail) body.append(el('span', {class: 'detail'}, e.detail));
+    li.append(body);
+    ul.append(li);
+  }
+  if (!data.events.length) ul.append(el('li', {class: 'empty'}, 'Nothing yet.'));
+}
+
+function timeCell(s) {
+  const td = el('td', {class: 'num'});
+  if (!s.time) return td;
+  td.append(document.createTextNode(span(s.time.working)));
+  const w = waitsText(s.time);
+  if (w) { td.append(el('div', {class: 'sub'}, `+${span(s.time.wall - s.time.working)} waiting`)); td.title = `Waited ${w}`; }
+  return td;
+}
+
+function renderTable() {
+  const tbody = $('table').tBodies[0];
+  tbody.textContent = '';
+  for (const s of data.steps) {
+    const tr = el('tr');
+    const step = el('td'); step.append(el('b', {}, s.id), el('div', {class: 'sub'}, s.title));
+    const st = el('td'); st.append(stateCell(s.state));
+    const notes = [s.reason, s.audit_reason && `audit: ${s.audit_reason}`, s.escalations.length && `Fable resolved ${s.escalations.join(', ')}`,
+                   s.open_p0 && `${s.open_p0} open P0`, s.overturns.length && `overturns ${s.overturns.join(', ')}`].filter(Boolean);
+    tr.append(step, el('td', {}, s.lane), st, el('td', {}, s.audit ? auditOf(s.audit)[1] : ''),
+              timeCell(s),
+              el('td', {class: 'num'}, s.cost ? money(s.cost) : ''), el('td', {}, notes.join('; ')));
+    tbody.append(tr);
+  }
+}
+
+function renderReport() {
+  const rep = REPORT.report;
+  $('report').hidden = false;
+  // each step: what its session said it did, its time and cost, its audit, and (in the local report) its
+  // handoff note and audit record
+  const box = $('r-steps');
+  for (const s of rep.steps) {
+    const d = el('div', {class: 'r-step'}), head = el('div', {class: 'r-head'});
+    head.append(el('b', {}, `${s.id} · ${s.title}`), stateCell(s.state),
+                el('span', {class: 'r-meta'}, [s.lane, s.time ? `${span(s.time.working)} working` + (waitsText(s.time) ? `, waited ${waitsText(s.time)}` : '') : '',
+                                                 s.cost ? money(s.cost) : '', s.audit].filter(Boolean).join(' · ')));
+    d.append(head);
+    if (s.summary) d.append(el('p', {}, s.summary));
+    const extra = [s.escalations.length && `Fable resolved ${s.escalations.join(', ')}`,
+                   s.overturns.length && `overturned ${s.overturns.join(', ')}`,
+                   s.open_p0 && `${s.open_p0} P0 left open`].filter(Boolean);
+    if (extra.length) d.append(el('p', {class: 'r-meta'}, extra.join(' · ')));
+    for (const [label, text, file] of [['Your note, when you approved it', s.your_note], ['Handoff note', s.note, s.note_file],
+                                       ['Audit record', s.audit_record, s.audit_file]]) {
+      if (!text) continue;
+      const det = el('details'), sum = el('summary', {}, label + (file ? ` · ${file}` : ''));
+      det.append(sum, el('pre', {}, text));
+      d.append(det);
+    }
+    box.append(d);
+  }
+  // Fable's calls, and your answers at the gates
+  const calls = $('r-calls');
+  if (!rep.calls.length) calls.append(el('p', {class: 'empty'}, 'Fable made no calls, and no step asked you anything.'));
+  else {
+    const ul = el('ul');
+    for (const c of rep.calls) {
+      const li = el('li');
+      li.append(el('b', {}, c.key + ' '), document.createTextNode(c.what));
+      if (c.detail && c.detail.length <= 300) li.append(el('div', {class: 'r-meta'}, c.detail));
+      else if (c.detail) {  // a long note (a spike's whole report, say) stays folded
+        const det = el('details');
+        det.append(el('summary', {}, c.detail.slice(0, 140).replace(/\s+/g, ' ') + '…'), el('pre', {}, c.detail));
+        li.append(det);
+      }
+      ul.append(li);
+    }
+    calls.append(ul);
+  }
+  // the token audit: the ledger's totals, and whether every figure agrees with it
+  const ta = rep.tokens, tok = $('r-tokens'), cl = ta.totals.claude, cx = ta.totals.codex;
+  tok.append(el('p', {}, `Claude: ${cl.turns} turns, ${money(cl.cost)} at API prices. Codex: ${cx.calls} call(s), ` +
+                         `${tokens(cx.tokens)} tokens, ${money(cx.cost)} at API prices` + (cx.quiet_tries ? `, and ${cx.quiet_tries} quiet tries while out of credits` : '') + '.'));
+  const t1 = el('table'), h1 = el('tr');
+  for (const [k, cls] of [['Model', ''], ['Turns', 'num'], ['Cost', 'num'], ['In', 'num'], ['Out', 'num'], ['Cache read', 'num'], ['Cache write', 'num']])
+    h1.append(el('th', cls ? {class: cls} : {}, k));
+  t1.append(el('thead')); t1.tHead.append(h1);
+  const b1 = el('tbody');
+  for (const [m, v] of Object.entries(cl.by_model).sort((a, b) => b[1].cost - a[1].cost)) {
+    const tr = el('tr');
+    tr.append(el('td', {}, m), el('td', {class: 'num'}, v.turns), el('td', {class: 'num'}, money(v.cost)),
+              el('td', {class: 'num'}, tokens(v.input)), el('td', {class: 'num'}, tokens(v.output)),
+              el('td', {class: 'num'}, tokens(v.cache_read)), el('td', {class: 'num'}, tokens(v.cache_write)));
+    b1.append(tr);
+  }
+  t1.append(b1);
+  tok.append(el('div', {class: 'scroll'}));
+  tok.lastChild.append(t1);
+  const groups = (o) => Object.entries(o).sort((a, b) => b[1].cost - a[1].cost).map(([k, v]) => `${k} ${money(v.cost)} (${v.turns})`).join(', ');
+  tok.append(el('p', {class: 'r-meta'}, `By role: ${groups(cl.by_role)}. By billing: ${groups(cl.by_billing)}.`));
+  tok.append(el('div', {class: 'r-sub'}, 'Checks'));
+  const ul = el('ul', {class: 'r-checks'});
+  for (const c of ta.checks) {
+    const li = el('li'), i = el('span', {class: 'icon'}, c.ok ? '✓' : '!');
+    i.style.color = c.ok ? 'var(--good-ink)' : 'var(--warning)';
+    li.append(i, document.createTextNode(c.text));
+    ul.append(li);
+  }
+  tok.append(ul);
+  // every round in the repo, side by side
+  const cols = [['Round', r => r.round + (r.round === REPORT.round ? ' (this one)' : '')], ['Steps', r => `${r.done} of ${r.steps}`, 'num'],
+                ['Runs', r => r.runs, 'num'], ['Run time', r => r.run_secs ? span(r.run_secs) : '', 'num'],
+                ['Working', r => r.working ? span(r.working) + (r.split ? '' : ' *') : '', 'num'], ['Claude', r => money(r.claude_cost), 'num'],
+                ['Extra usage', r => r.billing.extra ? money(r.billing.extra) : '', 'num'], ['Fable', r => r.fable_cost ? money(r.fable_cost) : '', 'num'],
+                ['Codex calls', r => `${r.codex_ok} ok` + (r.codex_calls - r.codex_ok ? `, ${r.codex_calls - r.codex_ok} failed` : ''), 'num'],
+                ['Codex tokens', r => tokens(r.codex_tokens), 'num'],
+                ['Codex at API prices', r => r.codex_cost == null ? '' : money(r.codex_cost), 'num'],
+                ['Audits', r => `${r.audits.done || 0} done` + (r.audits.left ? `, ${r.audits.left} left` : '') + (r.audits.failed ? `, ${r.audits.failed} stopped` : ''), 'num'],
+                ['Open P0s', r => r.open_p0, 'num'], ['Fable calls', r => r.escalations, 'num']];
+  const table = $('r-rounds'), hr = el('tr');
+  for (const [k, , cls] of cols) hr.append(el('th', cls ? {class: cls} : {}, k));
+  table.tHead.append(hr);
+  for (const r of rep.rounds) {
+    const tr = el('tr');
+    for (const [, f, cls] of cols) tr.append(el('td', cls ? {class: cls} : {}, String(f(r) ?? '')));
+    table.tBodies[0].append(tr);
+  }
+  $('r-rounds-note').textContent = 'Working is the sum over steps, so it can pass the run time when sessions ran side by side. ' +
+    (rep.rounds.some(r => !r.split) ? '* A round from before the time split: its figure is each step\'s whole time, waits included. ' : '') +
+    'Claude at API prices, from each round\'s ledger' +
+    (rep.rounds.some(r => !r.ledger) ? '; a round marked with no ledger shows the status page\'s totals, which count resumed turns again' : '') + '.';
+}
+
+let resizing;
+addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(() => { if (data) { renderGraph(); renderWindow(); } }, 150); });
+if (REPORT) {  // a round's static report: no server, nothing to poll
+  data = REPORT.snapshot;
+  document.title = `Round ${REPORT.round}: report`;
+  document.querySelector('header h1').textContent = REPORT.artifact ? `Round ${REPORT.round}` : 'Round report';
+  render();
+  renderReport();
+} else {
+  poll();
+  setInterval(poll, 3000);
+  setInterval(() => { if (data) renderTiles(); }, 1000);
+}
+</script>
+</body>
+</html>
